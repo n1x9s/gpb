@@ -8,10 +8,10 @@ import (
 	"strings"
 
 	"github.com/n1x9s/gpb/internal/domain"
-	"github.com/n1x9s/gpb/internal/repository"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
 )
 
-type Initiatives struct{ Repo repository.Catalog }
+type Initiatives struct{ Repo postgres.Catalog }
 
 func (s Initiatives) Create(ctx context.Context, r domain.Request, c domain.Card) (domain.EditResult, error) {
 	var empty domain.EditResult
@@ -27,7 +27,7 @@ func (s Initiatives) Create(ctx context.Context, r domain.Request, c domain.Card
 	if r.User.Role == domain.Manager {
 		return empty, domain.ErrForbidden
 	}
-	return command(ctx, s.Repo, r, c, func(tx repository.Tx) (domain.EditResult, error) {
+	return command(ctx, s.Repo, r, c, func(tx postgres.Tx) (domain.EditResult, error) {
 		id, err := tx.CreateCard(ctx, c, r.User.ID)
 		if err != nil {
 			return empty, err
@@ -41,7 +41,7 @@ func (s Initiatives) Edit(ctx context.Context, r domain.Request, id string, in d
 	if in.Revision == nil {
 		return empty, domain.NewError(domain.Invalid, "missing_revision", "Укажите expected_revision из карточки.")
 	}
-	return command(ctx, s.Repo, r, in, func(tx repository.Tx) (domain.EditResult, error) {
+	return command(ctx, s.Repo, r, in, func(tx postgres.Tx) (domain.EditResult, error) {
 		c, err := tx.LockCard(ctx, id)
 		if err != nil {
 			return empty, err
@@ -91,7 +91,7 @@ func (s Initiatives) Import(ctx context.Context, input io.Reader) error {
 	if err := json.NewDecoder(input).Decode(&items); err != nil {
 		return err
 	}
-	return s.Repo.WithinTx(ctx, func(tx repository.Tx) error {
+	return s.Repo.WithinTx(ctx, func(tx postgres.Tx) error {
 		for _, item := range items {
 			if strings.TrimSpace(item.ExternalID) == "" {
 				return fmt.Errorf("в стартовом наборе отсутствует external_id")

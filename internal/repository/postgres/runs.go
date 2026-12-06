@@ -47,6 +47,18 @@ func (q *transaction) InsertReview(ctx context.Context, c domain.Initiative, r d
 	return id, err
 }
 
+type Pipeline interface {
+	Transactions
+	Publication(ctx context.Context, version string) (domain.File, []byte, error)
+	Candidates(ctx context.Context, run string) (domain.Card, []domain.Card, error)
+	FinanceInput(ctx context.Context, run string) (domain.Card, checks.Book, error)
+	Batch(ctx context.Context, run, checkpoint string) (checks.Novelty, bool, error)
+	PublishedFiles(ctx context.Context, cursor string, limit int) ([]domain.File, error)
+	Payload(ctx context.Context, version string) ([]byte, error)
+}
+
+var _ Pipeline = (*Store)(nil)
+
 func (s *Store) Candidates(ctx context.Context, id string) (domain.Card, []domain.Card, error) {
 	var card domain.Card
 	var others []domain.Card

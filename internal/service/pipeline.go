@@ -9,19 +9,14 @@ import (
 
 	"github.com/n1x9s/gpb/internal/checks"
 	"github.com/n1x9s/gpb/internal/domain"
-	"github.com/n1x9s/gpb/internal/repository"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
 	"github.com/n1x9s/gpb/internal/storage"
 )
 
-type Analyzer interface {
-	Novelty(context.Context, domain.Card, []domain.Card) (checks.Novelty, error)
-	Finance(context.Context, domain.Card, checks.Book) (checks.Finance, error)
-}
-
 type Pipeline struct {
-	Repo        repository.Pipeline
+	Repo        postgres.Pipeline
 	Archive     storage.Archive
-	Analyzer    Analyzer
+	Analyzer    checks.Analyzer
 	ModelName   string
 	MaxAttempts int
 }
@@ -70,7 +65,7 @@ func (p *Pipeline) Execute(ctx context.Context, j domain.Job) (StepResult, error
 }
 
 func (p *Pipeline) Finish(ctx context.Context, j domain.Job, result StepResult, cause error, duration time.Duration) error {
-	return p.Repo.WithinTx(ctx, func(tx repository.Tx) error {
+	return p.Repo.WithinTx(ctx, func(tx postgres.Tx) error {
 		owned, err := tx.OwnsLease(ctx, j)
 		if err != nil {
 			return err
@@ -157,7 +152,7 @@ func (p *Pipeline) Finish(ctx context.Context, j domain.Job, result StepResult, 
 	})
 }
 
-func (p *Pipeline) failure(ctx context.Context, tx repository.Tx, j domain.Job, cause error, d time.Duration) error {
+func (p *Pipeline) failure(ctx context.Context, tx postgres.Tx, j domain.Job, cause error, d time.Duration) error {
 	var problem *checks.Problem
 	var app *domain.Error
 	if !errors.As(cause, &problem) {

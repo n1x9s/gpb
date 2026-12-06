@@ -5,17 +5,17 @@ import (
 	"strings"
 
 	"github.com/n1x9s/gpb/internal/domain"
-	"github.com/n1x9s/gpb/internal/repository"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
 )
 
-type Tasks struct{ Repo repository.Tasks }
+type Tasks struct{ Repo postgres.Tasks }
 type Rerun struct {
 	Revision *int64 `json:"expected_revision"`
 }
 
 func (s Tasks) Rerun(ctx context.Context, r domain.Request, version string, in Rerun) (domain.Accepted, error) {
 	var empty domain.Accepted
-	return command(ctx, s.Repo, r, in, func(tx repository.Tx) (domain.Accepted, error) {
+	return command(ctx, s.Repo, r, in, func(tx postgres.Tx) (domain.Accepted, error) {
 		id, err := tx.VersionInitiative(ctx, version)
 		if err != nil {
 			return empty, err
@@ -71,7 +71,7 @@ func (s Tasks) Logs(ctx context.Context, u domain.User, id string) ([]domain.Aud
 
 func (s Tasks) Retry(ctx context.Context, r domain.Request, run string) (domain.Accepted, error) {
 	var empty domain.Accepted
-	return command(ctx, s.Repo, r, run, func(tx repository.Tx) (domain.Accepted, error) {
+	return command(ctx, s.Repo, r, run, func(tx postgres.Tx) (domain.Accepted, error) {
 		state, err := tx.LockRun(ctx, run)
 		if err != nil {
 			return empty, err
@@ -100,7 +100,7 @@ func (s Tasks) Review(ctx context.Context, r domain.Request, id string, in domai
 	if in.Revision == nil || !domain.ValidID(in.Version) || !domain.ValidID(in.Run) || (in.Result != "" && in.Result != in.Run) || (in.Decision != "approved" && in.Decision != "changes_requested") || (in.Decision == "changes_requested" && strings.TrimSpace(in.Comment) == "") {
 		return empty, domain.NewError(domain.Unprocessable, "invalid_review", "Укажите версию, задачу, ревизию, решение и причину возврата на доработку.")
 	}
-	return command(ctx, s.Repo, r, in, func(tx repository.Tx) (domain.ReviewResult, error) {
+	return command(ctx, s.Repo, r, in, func(tx postgres.Tx) (domain.ReviewResult, error) {
 		c, err := tx.LockCard(ctx, id)
 		if err != nil {
 			return empty, err

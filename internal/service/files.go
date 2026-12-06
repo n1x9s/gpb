@@ -8,12 +8,12 @@ import (
 
 	"github.com/n1x9s/gpb/internal/checks"
 	"github.com/n1x9s/gpb/internal/domain"
-	"github.com/n1x9s/gpb/internal/repository"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
 	"github.com/n1x9s/gpb/internal/storage"
 )
 
 type Files struct {
-	Repo    repository.Files
+	Repo    postgres.Files
 	Archive storage.Archive
 }
 
@@ -58,7 +58,7 @@ func (s Files) Upload(ctx context.Context, r domain.Request, id string, in Uploa
 	}
 	hash := domain.Digest(in.Content)
 	book.SHA256 = hash
-	return command(ctx, s.Repo, r, []any{name, hash, in.Base != nil, base}, func(tx repository.Tx) (domain.Accepted, error) {
+	return command(ctx, s.Repo, r, []any{name, hash, in.Base != nil, base}, func(tx postgres.Tx) (domain.Accepted, error) {
 		c, err := tx.LockCard(ctx, id)
 		if err != nil {
 			return empty, err

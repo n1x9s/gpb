@@ -5,18 +5,18 @@ import (
 	"encoding/json"
 
 	"github.com/n1x9s/gpb/internal/domain"
-	"github.com/n1x9s/gpb/internal/repository"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
 )
 
 // The idempotency record and the business change commit together.
-func command[T any](ctx context.Context, db repository.Transactions, req domain.Request, input any, apply func(repository.Tx) (T, error)) (T, error) {
+func command[T any](ctx context.Context, db postgres.Transactions, req domain.Request, input any, apply func(postgres.Tx) (T, error)) (T, error) {
 	var result T
 	data, err := json.Marshal(input)
 	if err != nil {
 		return result, err
 	}
 	hash := domain.Digest(data)
-	err = db.WithinTx(ctx, func(tx repository.Tx) error {
+	err = db.WithinTx(ctx, func(tx postgres.Tx) error {
 		if req.Key != "" {
 			previous, reply, found, e := tx.LockKey(ctx, req.User.ID, req.Operation, req.Key)
 			if e != nil {
@@ -43,6 +43,6 @@ func command[T any](ctx context.Context, db repository.Transactions, req domain.
 	return result, err
 }
 
-func audit(ctx context.Context, tx repository.Tx, r domain.Request, initiative, version, run, name, message string, details any) error {
+func audit(ctx context.Context, tx postgres.Tx, r domain.Request, initiative, version, run, name, message string, details any) error {
 	return tx.Audit(ctx, domain.Event{Initiative: initiative, Version: version, Run: run, Actor: r.User.ID, Request: r.RequestID, Name: name, Message: message, Details: details})
 }

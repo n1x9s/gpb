@@ -6,12 +6,12 @@ import (
 	"testing"
 
 	"github.com/n1x9s/gpb/internal/domain"
-	"github.com/n1x9s/gpb/internal/repository"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
 	"github.com/n1x9s/gpb/internal/service"
 )
 
 type taskReader struct {
-	repository.Tasks
+	postgres.Tasks
 	view domain.View[*domain.TaskDetail]
 }
 

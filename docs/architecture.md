@@ -22,7 +22,7 @@ flowchart LR
 | Семантическое сравнение | [worker/worker.go](../internal/worker/worker.go) продлевает аренду | [service/novelty.go](../internal/service/novelty.go) передаёт группы кандидатов модели и сохраняет точки восстановления | [postgres/runs.go](../internal/repository/postgres/runs.go) читает снимок кандидатов |
 | Результат и журнал | [httpapi/tasks.go](../internal/transport/httpapi/tasks.go) разбирает запрос | [service/tasks.go](../internal/service/tasks.go) проверяет доступность результата и права | [postgres/queries.go](../internal/repository/postgres/queries.go) загружает типизированные проекции |
 
-SQL и миграции находятся в `internal/repository/postgres`. Сервисы зависят от [интерфейсов репозитория](../internal/repository/ports.go) и задают границы транзакции. Правила расчёта и REST-клиент модели находятся в [internal/checks](../internal/checks). За доступ к файловой системе отвечает [internal/storage](../internal/storage).
+Сервисы задают границы транзакции через [Transactions и Tx](../internal/repository/postgres/store.go). Контракты чтения и записи объявлены рядом с методами PostgreSQL, например [Files](../internal/repository/postgres/files.go) для версий Excel и [Queue](../internal/repository/postgres/queue.go) для аренды задач. Проверки обращаются к модели через [Analyzer](../internal/checks/llm.go). Файловое хранилище реализует [Archive](../internal/storage/archive.go).
 
 ## Что происходит с одной загрузкой
 

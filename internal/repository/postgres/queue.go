@@ -11,6 +11,13 @@ import (
 	"github.com/n1x9s/gpb/internal/domain"
 )
 
+type Queue interface {
+	Claim(context.Context, time.Duration) (domain.Job, error)
+	Renew(context.Context, domain.Job, time.Duration) (bool, error)
+}
+
+var _ Queue = (*Store)(nil)
+
 func (s *Store) Claim(ctx context.Context, lease time.Duration) (domain.Job, error) {
 	var j domain.Job
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

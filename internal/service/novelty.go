@@ -6,7 +6,7 @@ import (
 
 	"github.com/n1x9s/gpb/internal/checks"
 	"github.com/n1x9s/gpb/internal/domain"
-	"github.com/n1x9s/gpb/internal/repository"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
 )
 
 func (p *Pipeline) compareRegistry(ctx context.Context, j domain.Job) (checks.Novelty, error) {
@@ -26,7 +26,7 @@ func (p *Pipeline) compareRegistry(ctx context.Context, j domain.Job) (checks.No
 			if err != nil {
 				return checks.Novelty{}, err
 			}
-			err = p.Repo.WithinTx(ctx, func(tx repository.Tx) error {
+			err = p.Repo.WithinTx(ctx, func(tx postgres.Tx) error {
 				owned, e := tx.OwnsLease(ctx, j)
 				if e != nil {
 					return e

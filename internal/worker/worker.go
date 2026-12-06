@@ -8,16 +8,12 @@ import (
 	"time"
 
 	"github.com/n1x9s/gpb/internal/domain"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
 	"github.com/n1x9s/gpb/internal/service"
 )
 
-type Queue interface {
-	Claim(context.Context, time.Duration) (domain.Job, error)
-	Renew(context.Context, domain.Job, time.Duration) (bool, error)
-}
-
 type Worker struct {
-	Queue    Queue
+	Queue    postgres.Queue
 	Pipeline *service.Pipeline
 	Lease    time.Duration
 }

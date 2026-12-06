@@ -81,7 +81,7 @@ docker compose --profile test run --build --rm tests
 | [internal/transport/httpapi](internal/transport/httpapi) | Маршруты, HTTP Basic, JSON, multipart, коды ответа и выдача файлов |
 | [internal/service](internal/service) | Сценарии карточек, загрузок, проверок и ревью. Здесь принимаются решения о правах, переходах и повторах |
 | [internal/domain](internal/domain) | Карточки, роли, версии, задачи, ошибки и типы результатов для чтения |
-| [internal/repository](internal/repository) | Интерфейсы хранилища и транзакций. [postgres](internal/repository/postgres) содержит SQL, миграции, очередь и аудит |
+| [internal/repository/postgres](internal/repository/postgres) | Чтение и запись в PostgreSQL, транзакции, очередь и аудит. Интерфейсы находятся в файлах с соответствующими методами |
 | [internal/checks](internal/checks) | Чтение Excel, семантическое сравнение, запросы к LLM, финансовые правила и арифметика |
 | [internal/worker](internal/worker) | Получение задачи из очереди, продление аренды и запуск её шага |
 | [internal/storage](internal/storage) | Публикация и чтение архивных копий Excel с проверкой SHA-256 |

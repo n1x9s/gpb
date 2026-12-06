@@ -17,10 +17,17 @@ import (
 const ComparisonBatch = 16
 const DemoModel = "gpb-demo-fixtures"
 
+type Analyzer interface {
+	Novelty(context.Context, domain.Card, []domain.Card) (Novelty, error)
+	Finance(context.Context, domain.Card, Book) (Finance, error)
+}
+
 type Model struct {
 	BaseURL, Model, Key string
 	HTTP                *http.Client
 }
+
+var _ Analyzer = Model{}
 
 func (m Model) Source() string {
 	if m.Model == DemoModel {

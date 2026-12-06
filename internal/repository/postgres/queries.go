@@ -27,6 +27,16 @@ func params(f domain.Filter) []any {
 	return []any{f.Search, f.Department, f.Stage, f.Validation, f.Novelty, f.From, f.Until}
 }
 
+type Catalog interface {
+	Transactions
+	List(ctx context.Context, filter domain.Filter, page domain.Page) (*domain.RegistryPage, error)
+	Detail(ctx context.Context, id, user string, allDrafts bool) (*domain.CardDetail, error)
+	History(ctx context.Context, id, user string, allDrafts bool, page domain.Page) ([]domain.VersionHistory, error)
+	Analytics(ctx context.Context, filter domain.Filter) (*domain.Analytics, error)
+}
+
+var _ Catalog = (*Store)(nil)
+
 func (s *Store) List(ctx context.Context, f domain.Filter, p domain.Page) (*domain.RegistryPage, error) {
 	var data *domain.RegistryPage
 	err := s.pool.QueryRow(ctx, filteredRegistry+listSQL, append(params(f), p.Limit, p.Offset)...).Scan(&data)
@@ -50,6 +60,14 @@ func (s *Store) Analytics(ctx context.Context, f domain.Filter) (*domain.Analyti
 	err := s.pool.QueryRow(ctx, filteredRegistry+analyticsSQL, params(f)...).Scan(&data)
 	return data, translate(err)
 }
+
+type Tasks interface {
+	Transactions
+	Task(ctx context.Context, id string) (domain.View[*domain.TaskDetail], error)
+	Logs(ctx context.Context, id string) (domain.View[[]domain.AuditEntry], error)
+}
+
+var _ Tasks = (*Store)(nil)
 
 func (s *Store) Task(ctx context.Context, id string) (domain.View[*domain.TaskDetail], error) {
 	var v domain.View[*domain.TaskDetail]

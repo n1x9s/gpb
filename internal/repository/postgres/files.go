@@ -29,6 +29,16 @@ func (q *transaction) InsertVersion(ctx context.Context, f domain.File, base str
 	return err
 }
 
+type Files interface {
+	Transactions
+	Owner(ctx context.Context, id string) (string, error)
+	Version(ctx context.Context, id string) (domain.View[*domain.FileVersion], error)
+	File(ctx context.Context, id string) (domain.File, error)
+	Payload(ctx context.Context, id string) ([]byte, error)
+}
+
+var _ Files = (*Store)(nil)
+
 func (s *Store) Version(ctx context.Context, id string) (domain.View[*domain.FileVersion], error) {
 	var v domain.View[*domain.FileVersion]
 	err := s.pool.QueryRow(ctx, `SELECT to_jsonb(v)-'workbook'-'storage_key',i.created_by,v.version_no IS NULL

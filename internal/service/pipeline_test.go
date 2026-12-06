@@ -8,13 +8,13 @@ import (
 
 	"github.com/n1x9s/gpb/internal/checks"
 	"github.com/n1x9s/gpb/internal/domain"
-	"github.com/n1x9s/gpb/internal/repository"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
 	"github.com/n1x9s/gpb/internal/service"
 )
 
 // The transaction implements just the operations permitted on this transition.
 type noveltyTransaction struct {
-	repository.Tx
+	postgres.Tx
 	owned       bool
 	blocked     bool
 	next        string
@@ -45,11 +45,11 @@ func (tx *noveltyTransaction) Audit(_ context.Context, event domain.Event) error
 }
 
 type memoryPipeline struct {
-	repository.Pipeline
+	postgres.Pipeline
 	tx *noveltyTransaction
 }
 
-func (r memoryPipeline) WithinTx(_ context.Context, fn func(repository.Tx) error) error {
+func (r memoryPipeline) WithinTx(_ context.Context, fn func(postgres.Tx) error) error {
 	return fn(r.tx)
 }
 

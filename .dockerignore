@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+.idea
+var
+bin
+docs
+seed
+*.pdf

@@ -1,0 +1,367 @@
+package registry
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/n1x9s/gpb/internal/checks"
+)
+
+type integration struct {
+	t *testing.T
+	Store
+	worker        Worker
+	http          http.Handler
+	calls         atomic.Int32
+	duplicate     atomic.Bool
+	failLastBatch atomic.Bool
+	fullBatches   atomic.Int32
+}
+
+func newIntegration(t *testing.T) *integration {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("Укажите TEST_DATABASE_URL для теста PostgreSQL и HTTP API.")
+	}
+	ctx := context.Background()
+	root, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := "test_" + strings.ReplaceAll(uuid(), "-", "")
+	if _, err = root.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); root.Close() })
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	db, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	h := &integration{t: t, Store: Store{db, t.TempDir()}}
+	if err = h.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = h.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(h.Store, "ann:author:pw,other:author:pw,rev:reviewer:pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.http = srv.Handler()
+	provider := httptest.NewServer(http.HandlerFunc(h.mock))
+	t.Cleanup(provider.Close)
+	h.worker = Worker{Store: h.Store, Lease: time.Minute, MaxAttempts: 3, Model: checks.Model{BaseURL: provider.URL + "/v1", Model: "contract-fixture"}}
+	return h
+}
+func (h *integration) mock(w http.ResponseWriter, r *http.Request) {
+	var request struct{ Messages []struct{ Content string } }
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) != 2 {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	var input struct {
+		Candidates []checks.Card
+		Workbook   checks.Book
+	}
+	if err := json.Unmarshal([]byte(request.Messages[1].Content), &input); err != nil {
+		http.Error(w, "bad context", 400)
+		return
+	}
+	var answer any
+	if strings.Contains(request.Messages[0].Content, "GPB_NOVELTY") {
+		if len(input.Candidates) == checks.ComparisonBatch {
+			h.fullBatches.Add(1)
+		}
+		if len(input.Candidates) == 1 && h.failLastBatch.Swap(false) {
+			http.Error(w, "fixture unavailable", 503)
+			return
+		}
+		comparisons := []map[string]any{}
+		for _, c := range input.Candidates {
+			comparisons = append(comparisons, map[string]any{"initiative_id": c.ID, "similar": h.duplicate.Load(), "reason": "Проверены бизнес-задача и процесс."})
+		}
+		answer = map[string]any{"comparisons": comparisons}
+	} else {
+		h.calls.Add(1)
+		idx := input.Workbook.Index()
+		anchor := checks.Ref{Sheet: "Экономика", Cell: "A1"}
+		findings := []checks.Finding{}
+		for _, rule := range checks.Rules {
+			f := checks.Finding{Rule: rule.ID, Outcome: "ok", Explanation: "Ответ тестового REST-провайдера.", Evidence: []checks.Ref{anchor}}
+			if rule.ID == "net_costs" && (idx[checks.Ref{Sheet: "Экономика", Cell: "B6"}].Number == "" || idx[checks.Ref{Sheet: "Экономика", Cell: "B4"}].Number == "") {
+				f.Outcome = "missing"
+				f.Action = "Укажите размер затрат и источник."
+			}
+			findings = append(findings, f)
+		}
+		var amount *checks.AmountSource
+		ref := checks.Ref{Sheet: "Экономика", Cell: "B7"}
+		if idx[ref].Number != "" && idx[ref].Fault == "" {
+			amount = &checks.AmountSource{Ref: ref, Unit: "rub", Period: "annual", Kind: "forecast"}
+		}
+		var components []checks.Component
+		if idx[checks.Ref{Sheet: "Экономика", Cell: "B8"}].Number != "" {
+			for i, cell := range []string{"B8", "B5", "B6"} {
+				op := "subtract"
+				if i == 0 {
+					op = "add"
+				}
+				components = append(components, checks.Component{Ref: checks.Ref{Sheet: "Экономика", Cell: cell}, Unit: "rub", Operation: op})
+			}
+		}
+		answer = map[string]any{"checks": findings, "amount": amount, "components": components}
+	}
+	data, _ := json.Marshal(answer)
+	json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": string(data)}}}})
+}
+
+type object = map[string]any
+
+func (h *integration) request(want int, method, path, user, key, contentType string, body []byte) object {
+	h.t.Helper()
+	r := httptest.NewRequest(method, "/api/v1"+path, bytes.NewReader(body))
+	r.SetBasicAuth(user, "pw")
+	r.Header.Set("Content-Type", contentType)
+	if key != "" {
+		r.Header.Set("Idempotency-Key", key)
+	}
+	w := httptest.NewRecorder()
+	h.http.ServeHTTP(w, r)
+	if w.Code != want {
+		h.t.Fatalf("%s %s: got %d want %d: %s", method, path, w.Code, want, w.Body.String())
+	}
+	var out object
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		h.t.Fatal(err)
+	}
+	return out
+}
+func (h *integration) json(want int, method, path, user, key string, in any) object {
+	h.t.Helper()
+	var data []byte
+	if in != nil {
+		data, _ = json.Marshal(in)
+	}
+	return h.request(want, method, path, user, key, "application/json", data)
+}
+func (h *integration) create(title string) string {
+	h.t.Helper()
+	out := h.json(201, "POST", "/initiatives", "ann", "", object{"title": title, "description": "Сокращение затрат на проверку документов подрядчиком.", "department": "Операции", "stage": "pilot"})
+	return out["id"].(string)
+}
+func (h *integration) upload(want int, id, name, key string) object {
+	h.t.Helper()
+	b, err := os.ReadFile(filepath.Join("../../testdata/calculations", name))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	m := multipart.NewWriter(&buf)
+	part, _ := m.CreateFormFile("file", name)
+	part.Write(b)
+	m.Close()
+	return h.request(want, "POST", "/initiatives/"+id+"/uploads", "ann", key, m.FormDataContentType(), buf.Bytes())
+}
+func (h *integration) finish(run string) object {
+	h.t.Helper()
+	for i := 0; i < 8; i++ {
+		res := h.json(200, "GET", "/tasks/"+run, "ann", "", nil)
+		if res["processing_status"] == "completed" || res["processing_status"] == "failed" {
+			return res
+		}
+		worked, err := h.worker.Next(context.Background())
+		if !worked || err != nil {
+			h.t.Fatalf("worker %t %v; task %+v", worked, err, res)
+		}
+	}
+	h.t.Fatal("task did not settle")
+	return nil
+}
+func TestLiveRegistryPipeline(t *testing.T) {
+	h := newIntegration(t)
+	id := h.create("Цифровая сверка")
+	ctx := context.Background()
+	h.upload(422, id, "empty.xlsx", "invalid")
+	var count int
+	if err := h.DB.QueryRow(ctx, "SELECT count(*) FROM runs").Scan(&count); err != nil || count != 0 {
+		t.Fatal("invalid Excel scheduled", count, err)
+	}
+	var initialVersion, initialRun string
+	for i, test := range []struct{ name, want string }{{"verified.xlsx", "verified"}, {"missing.xlsx", "insufficient_data"}, {"error.xlsx", "verification_error"}, {"mixed.xlsx", "verification_error"}, {"wrong-total.xlsx", "verification_error"}} {
+		key := fmt.Sprint(i)
+		up := h.upload(202, id, test.name, key)
+		run, version := up["task_id"].(string), up["version_id"].(string)
+		if i == 0 {
+			initialVersion, initialRun = version, run
+			if again := h.upload(202, id, test.name, key); again["task_id"] != run {
+				t.Fatal("duplicate upload")
+			}
+			h.upload(409, id, "error.xlsx", key)
+		}
+		res := h.finish(run)
+		if res["processing_status"] != "completed" {
+			t.Fatal(res)
+		}
+		f := res["finance"].(object)
+		if f["status"] != test.want {
+			t.Fatal(f)
+		}
+		if i == 0 {
+			if f["amount"].(object)["kopecks"] != float64(180000000) {
+				t.Fatal(f)
+			}
+			a := h.json(200, "GET", "/analytics?department=Операции", "ann", "", nil)
+			if len(a["effects"].([]any)) != 1 || a["effects"].([]any)[0].(object)["total_kopecks"] != float64(180000000) {
+				t.Fatal(a)
+			}
+		}
+		if i == 3 {
+			var miss, wrong bool
+			for _, raw := range f["checks"].([]any) {
+				v := raw.(object)
+				miss = miss || v["outcome"] == "missing"
+				wrong = wrong || v["outcome"] == "error"
+			}
+			if !miss || !wrong {
+				t.Fatal("mixed findings lost", f)
+			}
+		}
+		if i == 4 {
+			balance := f["reconciliation"].(object)
+			if balance["expected_kopecks"] != float64(180000000) || balance["reported_kopecks"] != float64(190000000) {
+				t.Fatal(balance)
+			}
+		}
+	}
+	card := h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	if card["validation_status"] != "verification_error" {
+		t.Fatal(card)
+	}
+	history := h.json(200, "GET", "/initiatives/"+id+"/history", "ann", "", nil)
+	if len(history["versions"].([]any)) != 5 {
+		t.Fatal(history)
+	}
+	ls := h.json(200, "GET", "/initiatives?q=сверк&stage=pilot&validation_status=verification_error", "ann", "", nil)
+	if ls["total"] != float64(1) {
+		t.Fatal(ls)
+	}
+	h.json(403, "GET", "/file-versions/"+initialVersion+"/download", "other", "", nil)
+	h.json(409, "POST", "/initiatives/"+id+"/reviews", "rev", "", object{"version_id": initialVersion, "task_id": initialRun, "decision": "approved", "expected_revision": card["revision"]})
+	in := object{"task_id": card["current_task_id"], "version_id": card["current_version_id"], "decision": "changes_requested", "comment": "Уточните расходы.", "expected_revision": card["revision"]}
+	h.json(201, "POST", "/initiatives/"+id+"/reviews", "rev", "review-once", in)
+	h.json(201, "POST", "/initiatives/"+id+"/reviews", "rev", "review-once", in)
+	h.json(409, "POST", "/initiatives/"+id+"/reviews", "rev", "another", in)
+	h.duplicate.Store(true)
+	id2 := h.create("Помощник бухгалтерии")
+	before := h.calls.Load()
+	up := h.upload(202, id2, "verified.xlsx", "")
+	blocked := h.finish(up["task_id"].(string))
+	if blocked["finance"] != nil || blocked["block_reason"] != "similar_initiatives" || h.calls.Load() != before {
+		t.Fatal(blocked)
+	}
+	matches := blocked["novelty"].(object)["matches"].([]any)
+	if len(matches) != 1 || matches[0].(object)["initiative_id"] != id {
+		t.Fatal(matches)
+	}
+}
+func TestRecoveryAndTechnicalFailure(t *testing.T) {
+	h := newIntegration(t)
+	ctx := context.Background()
+	id := h.create("Восстановление")
+	up := h.upload(202, id, "verified.xlsx", "")
+	run, version := up["task_id"].(string), up["version_id"].(string)
+	first, err := h.worker.claim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.worker.execute(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.DB.Exec(ctx, "UPDATE runs SET lease_until=now()-interval '1 second' WHERE id=$1", run); err != nil {
+		t.Fatal(err)
+	}
+	provider := h.worker.Model
+	h.worker.Model = checks.Model{}
+	failed := h.finish(run)
+	if failed["error_code"] != "llm_not_configured" || failed["step"] != "finance" || failed["finance"] != nil || failed["novelty"].(object)["status"] != "new" {
+		t.Fatal(failed)
+	}
+	var steps int
+	if err = h.DB.QueryRow(ctx, "SELECT count(*) FROM checkpoints WHERE run_id=$1", run).Scan(&steps); err != nil || steps != 3 {
+		t.Fatal(steps, err)
+	}
+	h.worker.Model = provider
+	h.json(202, "POST", "/tasks/"+run+"/retry", "ann", "resume", nil)
+	if res := h.finish(run); res["finance"].(object)["status"] != "verified" {
+		t.Fatal(res)
+	}
+	logs := h.json(200, "GET", "/tasks/"+run+"/logs", "ann", "", nil)
+	var noveltyCount int
+	for _, item := range logs["events"].([]any) {
+		ev := item.(object)
+		if ev["event"] == "step_started" && ev["message"] == "Начат шаг novelty" {
+			noveltyCount++
+		}
+	}
+	if noveltyCount != 1 {
+		t.Fatal("finished novelty step replayed", noveltyCount)
+	}
+	var key string
+	if err = h.DB.QueryRow(ctx, "SELECT storage_key FROM file_versions WHERE id=$1", version).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(filepath.Join(h.Files, key)); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/api/v1/file-versions/"+version+"/download", nil)
+	r.SetBasicAuth("ann", "pw")
+	w := httptest.NewRecorder()
+	h.http.ServeHTTP(w, r)
+	expected, _ := os.ReadFile("../../testdata/calculations/verified.xlsx")
+	if w.Code != 200 || !bytes.Equal(expected, w.Body.Bytes()) {
+		t.Fatal("database fallback")
+	}
+	// Two concurrent drafts preserve their payloads. Exactly one can become current.
+	a := h.upload(202, id, "verified.xlsx", "a")
+	b := h.upload(202, id, "missing.xlsx", "b")
+	for i := 0; i < 9; i++ {
+		ok, e := h.worker.Next(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if !ok {
+			break
+		}
+	}
+	statuses := map[any]int{}
+	for _, x := range []object{a, b} {
+		res := h.json(200, "GET", "/tasks/"+x["task_id"].(string), "ann", "", nil)
+		statuses[res["processing_status"]]++
+		if res["processing_status"] == "failed" && res["error_code"] != "base_version_conflict" {
+			t.Fatal(res)
+		}
+	}
+	if statuses["failed"] != 1 || statuses["completed"] != 1 {
+		t.Fatal(statuses)
+	}
+}

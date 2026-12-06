@@ -1,0 +1,37 @@
+services:
+  db:
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/postgresql/gpb-hba.conf
+      - -c
+      - wal_keep_size=128MB
+      - -c
+      - synchronous_commit=on
+      - -c
+      - synchronous_standby_names=FIRST 1 (gpb_standby)
+    environment:
+      PGOPTIONS: "-c synchronous_commit=local"
+    volumes:
+      - ./deploy/pg_hba.conf:/etc/postgresql/gpb-hba.conf:ro
+  standby:
+    image: postgres:17-alpine
+    user: postgres
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-gpb}
+      PGDATA: /var/lib/postgresql/data
+    entrypoint: ["/bin/sh", "/opt/gpb-standby.sh"]
+    volumes:
+      - standby:/var/lib/postgresql/data
+      - ./deploy/standby.sh:/opt/gpb-standby.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gpb -d gpb"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+volumes:
+  standby:

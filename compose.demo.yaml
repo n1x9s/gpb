@@ -1,0 +1,24 @@
+services:
+  api:
+    environment:
+      SEED_FILE: /seed/example.json
+  worker:
+    environment:
+      SEED_FILE: /seed/example.json
+      LLM_BASE_URL: http://demo-model:8090/v1
+      LLM_MODEL: gpb-demo-fixtures
+      LLM_API_KEY: ""
+    depends_on:
+      demo-model:
+        condition: service_healthy
+  demo-model:
+    image: gpb-registry:local
+    entrypoint: ["python3", "/demo/provider.py"]
+    volumes:
+      - ./testdata/provider.py:/demo/provider.py:ro
+      - ./testdata/calculations:/demo/calculations:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8090/healthz')"]
+      interval: 3s
+      timeout: 2s
+      retries: 15

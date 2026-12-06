@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+.idea/
+.DS_Store
+/var/
+/bin/
+/seed/*
+!/seed/example.json

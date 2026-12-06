@@ -1,0 +1,1167 @@
+openapi: 3.0.3
+info:
+  title: Реестр финансовых эффектов ИИ-проектов
+  version: 1.0.0
+  description: Go API. Денежные агрегаты представлены в копейках. Все даты возвращаются с часовым поясом.
+servers:
+- url: /api/v1
+security:
+- BasicAuth: []
+paths:
+  /healthz:
+    get:
+      summary: Готовность API и PostgreSQL
+      responses:
+        '200':
+          description: Готовность API и PostgreSQL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+        default:
+          $ref: '#/components/responses/Error'
+      servers:
+      - url: /
+      security: []
+  /me:
+    get:
+      summary: Текущий пользователь
+      responses:
+        '200':
+          description: Текущий пользователь
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        default:
+          $ref: '#/components/responses/Error'
+  /initiatives:
+    post:
+      summary: Создать инициативу
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Повтор того же запроса от того же пользователя возвращает первый ответ.
+        schema:
+          type: string
+          maxLength: 160
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardInput'
+      responses:
+        '201':
+          description: Создать инициативу
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  revision:
+                    type: integer
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      summary: Получить реестр
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+        description: Подстрока без учёта регистра в названии, описании, процессе или результате.
+      - name: department
+        in: query
+        schema:
+          type: string
+        description: Подразделение.
+      - name: stage
+        in: query
+        schema:
+          type: string
+          enum:
+          - idea
+          - pilot
+          - implemented
+        description: Стадия инициативы.
+      - name: validation_status
+        in: query
+        schema:
+          type: string
+          enum:
+          - verified
+          - insufficient_data
+          - verification_error
+          - not_validated
+        description: Последний финансовый статус.
+      - name: novelty_status
+        in: query
+        schema:
+          type: string
+          enum:
+          - new
+          - similar
+          - not_checked
+        description: Новизна текущей проверки.
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date
+        description: Начало интервала создания, включительно, UTC.
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date
+        description: Конец интервала создания, включительно, UTC.
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+        description: Размер страницы.
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+        description: Смещение.
+      responses:
+        '200':
+          description: Получить реестр
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Card'
+        default:
+          $ref: '#/components/responses/Error'
+  /initiatives/{id}:
+    get:
+      summary: Прочитать карточку, результаты и список версий
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Прочитать карточку, результаты и список версий
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Card'
+                - type: object
+                  properties:
+                    novelty:
+                      nullable: true
+                      allOf:
+                      - $ref: '#/components/schemas/Novelty'
+                    finance:
+                      nullable: true
+                      allOf:
+                      - $ref: '#/components/schemas/Finance'
+                    history_url:
+                      type: string
+                    versions:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Version'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      summary: Изменить карточку с проверкой ревизии
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Повтор того же запроса от того же пользователя возвращает первый ответ.
+        schema:
+          type: string
+          maxLength: 160
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardEdit'
+      responses:
+        '200':
+          description: Изменить карточку с проверкой ревизии
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  revision:
+                    type: integer
+        default:
+          $ref: '#/components/responses/Error'
+  /initiatives/{id}/uploads:
+    post:
+      summary: Принять Excel и автоматически поставить проверку в очередь
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Повтор того же запроса от того же пользователя возвращает первый ответ.
+        schema:
+          type: string
+          maxLength: 160
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                base_version_id:
+                  type: string
+                  description: ID версии, с которой начал редактор. Пустая строка обозначает первую версию.
+                    При отсутствии берётся текущая.
+              required:
+              - file
+      responses:
+        '202':
+          description: Принять Excel и автоматически поставить проверку в очередь
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        default:
+          $ref: '#/components/responses/Error'
+  /initiatives/{id}/history:
+    get:
+      summary: Версии, запуски, заключения и решения
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+        description: Размер страницы.
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+        description: Смещение.
+      responses:
+        '200':
+          description: Версии, запуски, заключения и решения
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  versions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        version_id:
+                          type: string
+                          format: uuid
+                        version_no:
+                          type: integer
+                          nullable: true
+                        filename:
+                          type: string
+                        sha256:
+                          type: string
+                        uploaded_at:
+                          type: string
+                          format: date-time
+                        tasks:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/Task'
+                        reviews:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                format: uuid
+                              decision:
+                                type: string
+                              comment:
+                                type: string
+                              reviewer_id:
+                                type: string
+                              revision:
+                                type: integer
+        default:
+          $ref: '#/components/responses/Error'
+  /file-versions/{id}:
+    get:
+      summary: Метаданные версии
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Метаданные версии
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Version'
+        default:
+          $ref: '#/components/responses/Error'
+  /file-versions/{id}/download:
+    get:
+      summary: Скачать исходный Excel
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Скачать исходный Excel
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Error'
+  /file-versions/{id}/tasks:
+    post:
+      summary: Начать новую проверку активной версии
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Повтор того же запроса от того же пользователя возвращает первый ответ.
+        schema:
+          type: string
+          maxLength: 160
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expected_revision:
+                  type: integer
+      responses:
+        '202':
+          description: Начать новую проверку активной версии
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        default:
+          $ref: '#/components/responses/Error'
+  /tasks/{id}:
+    get:
+      summary: Текущее состояние и завершённые шаги
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Текущее состояние и завершённые шаги
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        default:
+          $ref: '#/components/responses/Error'
+  /tasks/{id}/result:
+    get:
+      summary: Получить завершённый отчёт
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Получить завершённый отчёт
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        default:
+          $ref: '#/components/responses/Error'
+  /tasks/{id}/retry:
+    post:
+      summary: Возобновить технически неуспешный прогон с сохранённого шага
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Повтор того же запроса от того же пользователя возвращает первый ответ.
+        schema:
+          type: string
+          maxLength: 160
+      responses:
+        '202':
+          description: Возобновить технически неуспешный прогон с сохранённого шага
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        default:
+          $ref: '#/components/responses/Error'
+  /tasks/{id}/logs:
+    get:
+      summary: Прочитать хронологию прогона
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Прочитать хронологию прогона
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Event'
+        default:
+          $ref: '#/components/responses/Error'
+  /initiatives/{id}/reviews:
+    post:
+      summary: Сохранить отдельное решение проверяющего
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Повтор того же запроса от того же пользователя возвращает первый ответ.
+        schema:
+          type: string
+          maxLength: 160
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewInput'
+      responses:
+        '201':
+          description: Сохранить отдельное решение проверяющего
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  review_id:
+                    type: string
+                    format: uuid
+                  revision:
+                    type: integer
+        default:
+          $ref: '#/components/responses/Error'
+  /analytics:
+    get:
+      summary: Агрегировать инициативы, денежные эффекты и динамику
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+        description: Подстрока без учёта регистра в названии, описании, процессе или результате.
+      - name: department
+        in: query
+        schema:
+          type: string
+        description: Подразделение.
+      - name: stage
+        in: query
+        schema:
+          type: string
+          enum:
+          - idea
+          - pilot
+          - implemented
+        description: Стадия инициативы.
+      - name: validation_status
+        in: query
+        schema:
+          type: string
+          enum:
+          - verified
+          - insufficient_data
+          - verification_error
+          - not_validated
+        description: Последний финансовый статус.
+      - name: novelty_status
+        in: query
+        schema:
+          type: string
+          enum:
+          - new
+          - similar
+          - not_checked
+        description: Новизна текущей проверки.
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date
+        description: Начало интервала создания, включительно, UTC.
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date
+        description: Конец интервала создания, включительно, UTC.
+      responses:
+        '200':
+          description: Агрегировать инициативы, денежные эффекты и динамику
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Analytics'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    BasicAuth:
+      type: http
+      scheme: basic
+  responses:
+    Error:
+      description: Код для клиента, пояснение на русском и идентификатор запроса.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        request_id:
+          type: string
+      required:
+      - code
+      - message
+      - request_id
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+          enum:
+          - author
+          - reviewer
+          - manager
+          - admin
+    CardInput:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 250
+        description:
+          type: string
+          maxLength: 4000
+        department:
+          type: string
+          maxLength: 160
+        stage:
+          type: string
+          enum:
+          - idea
+          - pilot
+          - implemented
+        process:
+          type: string
+        expected_outcome:
+          type: string
+      required:
+      - title
+      - description
+      - department
+    CardEdit:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 250
+        description:
+          type: string
+          maxLength: 4000
+        department:
+          type: string
+          maxLength: 160
+        stage:
+          type: string
+          enum:
+          - idea
+          - pilot
+          - implemented
+        process:
+          type: string
+        expected_outcome:
+          type: string
+        expected_revision:
+          type: integer
+      required:
+      - expected_revision
+    Card:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 250
+        description:
+          type: string
+          maxLength: 4000
+        department:
+          type: string
+          maxLength: 160
+        stage:
+          type: string
+          enum:
+          - idea
+          - pilot
+          - implemented
+        process:
+          type: string
+        expected_outcome:
+          type: string
+        created_by:
+          type: string
+        source:
+          type: string
+          enum:
+          - service
+          - mentor
+        revision:
+          type: integer
+        current_version_id:
+          type: string
+          format: uuid
+          nullable: true
+        current_task_id:
+          type: string
+          format: uuid
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        processing_status:
+          type: string
+          enum:
+          - queued
+          - running
+          - completed
+          - failed
+          nullable: true
+        novelty_status:
+          type: string
+          enum:
+          - new
+          - similar
+          nullable: true
+        validation_status:
+          type: string
+          enum:
+          - verified
+          - insufficient_data
+          - verification_error
+          nullable: true
+        current_finance_status:
+          type: string
+          enum:
+          - verified
+          - insufficient_data
+          - verification_error
+          nullable: true
+        validation_task_id:
+          type: string
+          format: uuid
+          nullable: true
+        block_reason:
+          type: string
+          nullable: true
+        error_code:
+          type: string
+          nullable: true
+    Location:
+      type: object
+      properties:
+        sheet:
+          type: string
+        cell:
+          type: string
+      required:
+      - sheet
+      - cell
+    Match:
+      type: object
+      properties:
+        initiative_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        reason:
+          type: string
+        url:
+          type: string
+    Novelty:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - new
+          - similar
+        compared:
+          type: integer
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/Match'
+        comparisons:
+          type: array
+          items:
+            type: object
+            properties:
+              initiative_id:
+                type: string
+                format: uuid
+              similar:
+                type: boolean
+              reason:
+                type: string
+    Finding:
+      type: object
+      properties:
+        finding_id:
+          type: string
+          format: uuid
+        rule:
+          type: string
+        outcome:
+          type: string
+          enum:
+          - ok
+          - missing
+          - error
+          - na
+        explanation:
+          type: string
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+        next_action:
+          type: string
+        pdf_pages:
+          type: string
+    Money:
+      type: object
+      properties:
+        sheet:
+          type: string
+        cell:
+          type: string
+        unit:
+          type: string
+          enum:
+          - rub
+          - thousand_rub
+          - million_rub
+        period:
+          type: string
+          enum:
+          - annual
+          - one_off
+          - other
+        kind:
+          type: string
+          enum:
+          - forecast
+          - actual
+        kopecks:
+          type: integer
+          format: int64
+    Finance:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - verified
+          - insufficient_data
+          - verification_error
+        label:
+          type: string
+        method:
+          type: string
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+        amount:
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/Money'
+        reconciliation:
+          type: object
+          properties:
+            components:
+              type: array
+              items:
+                type: object
+                properties:
+                  sheet:
+                    type: string
+                  cell:
+                    type: string
+                  unit:
+                    type: string
+                  operation:
+                    type: string
+                    enum:
+                    - add
+                    - subtract
+            expected_kopecks:
+              type: integer
+            reported_kopecks:
+              type: integer
+    Task:
+      type: object
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        initiative_id:
+          type: string
+          format: uuid
+        version_id:
+          type: string
+          format: uuid
+        processing_status:
+          type: string
+          enum:
+          - queued
+          - running
+          - completed
+          - failed
+        step:
+          type: string
+          enum:
+          - publish
+          - novelty
+          - finance
+          - done
+        attempt:
+          type: integer
+        novelty:
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/Novelty'
+        finance:
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/Finance'
+        block_reason:
+          type: string
+          nullable: true
+        error_code:
+          type: string
+          nullable: true
+        error_message:
+          type: string
+          nullable: true
+        checkpoints:
+          type: array
+          items:
+            type: object
+            properties:
+              step:
+                type: string
+              finished_at:
+                type: string
+                format: date-time
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        result_id:
+          type: string
+          format: uuid
+          nullable: true
+    Accepted:
+      type: object
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        version_id:
+          type: string
+          format: uuid
+        initiative_id:
+          type: string
+          format: uuid
+        processing_status:
+          type: string
+          enum:
+          - queued
+          - running
+          - completed
+          - failed
+        publication_status:
+          type: string
+        step:
+          type: string
+          enum:
+          - publish
+          - novelty
+          - finance
+          - done
+        status_url:
+          type: string
+    Version:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        initiative_id:
+          type: string
+          format: uuid
+        base_version_id:
+          type: string
+          format: uuid
+          nullable: true
+        version_no:
+          type: integer
+          nullable: true
+        filename:
+          type: string
+        sha256:
+          type: string
+        size_bytes:
+          type: integer
+        publication_status:
+          type: string
+          enum:
+          - pending
+          - ready
+        created_at:
+          type: string
+          format: date-time
+        published_at:
+          type: string
+          format: date-time
+          nullable: true
+    ReviewInput:
+      type: object
+      properties:
+        version_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+        decision:
+          type: string
+          enum:
+          - approved
+          - changes_requested
+        comment:
+          type: string
+        result_id:
+          type: string
+          format: uuid
+      required:
+      - version_id
+      - expected_revision
+      - decision
+      anyOf:
+      - required:
+        - task_id
+      - required:
+        - result_id
+    Event:
+      type: object
+      properties:
+        id:
+          type: integer
+        event:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+        actor:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        request_id:
+          type: string
+          nullable: true
+        initiative_id:
+          type: string
+          format: uuid
+        version_id:
+          type: string
+          format: uuid
+          nullable: true
+        run_id:
+          type: string
+          format: uuid
+          nullable: true
+    Analytics:
+      type: object
+      properties:
+        total:
+          type: integer
+        counts:
+          type: array
+          items:
+            type: object
+            properties:
+              status:
+                type: string
+              department:
+                type: string
+              stage:
+                type: string
+                enum:
+                - idea
+                - pilot
+                - implemented
+              initiatives:
+                type: integer
+        effects:
+          type: array
+          items:
+            type: object
+            properties:
+              status:
+                type: string
+              department:
+                type: string
+              period:
+                type: string
+              kind:
+                type: string
+              initiatives:
+                type: integer
+              total_kopecks:
+                type: integer
+        without_amount:
+          type: integer
+        monthly:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+              initiatives:
+                type: integer

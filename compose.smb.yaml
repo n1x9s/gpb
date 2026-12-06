@@ -1,0 +1,12 @@
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ${GPB_FILES_PATH:?Set GPB_FILES_PATH to the mounted archive directory}
+        target: /data/files
+        read_only: true
+  worker:
+    volumes:
+      - type: bind
+        source: ${GPB_FILES_PATH:?Set GPB_FILES_PATH to the mounted archive directory}
+        target: /data/files

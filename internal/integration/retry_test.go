@@ -1,4 +1,4 @@
-package registry
+package integration_test
 
 import (
 	"bytes"

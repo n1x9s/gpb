@@ -757,6 +757,16 @@ components:
           - new
           - similar
           nullable: true
+        validation_source:
+          type: string
+          enum: [llm, fixture]
+          nullable: true
+          description: Источник последней финансовой проверки.
+        novelty_source:
+          type: string
+          enum: [llm, registry, fixture]
+          nullable: true
+          description: Источник проверки новизны текущего прогона.
         validation_status:
           type: string
           enum:
@@ -806,6 +816,10 @@ components:
     Novelty:
       type: object
       properties:
+        source:
+          type: string
+          enum: [llm, registry, fixture]
+          description: Происхождение заключения. fixture обозначает учебный REST-провайдер.
         status:
           type: string
           enum:
@@ -884,6 +898,10 @@ components:
     Finance:
       type: object
       properties:
+        source:
+          type: string
+          enum: [llm, fixture]
+          description: Происхождение заключения. fixture обозначает учебный REST-провайдер.
         status:
           type: string
           enum:

@@ -4,6 +4,8 @@ import (
 	"context"
 	"math/big"
 	"strings"
+
+	"github.com/n1x9s/gpb/internal/domain"
 )
 
 type Rule struct {
@@ -28,7 +30,7 @@ const financePrompt = `GPB_FINANCE_V1. Проверь весь переданн�
 {"checks":[{"rule":"код правила","outcome":"ok|missing|error|na","explanation":"конкретное обоснование, числа и причина","evidence":[{"sheet":"точное имя листа","cell":"B12"}],"next_action":"что и как исправить, если применимо"}],"amount":null}
 Для ok и error обязательна ссылка на существующую заполненную ячейку. Используй только реально переданные адреса. missing означает отсутствие данных, доказанный неверный расчёт означает error. Отрицательный эффект сам по себе допустим. Отсутствие неприменимого вида затрат или A/B теста само по себе не ошибка. na допустимо только для monitoring до внедрения, объясни. Каждую проблему снабди применимым исправлением или уточняющим вопросом. Если явный итог чистого денежного эффекта указан в числовой ячейке в рублях, верни "amount":{"sheet":"имя","cell":"B12","unit":"rub|thousand_rub|million_rub","period":"annual|one_off|other","kind":"forecast|actual"}. Иначе оставь null и объясни причину, при недостатке существенных данных укажи missing. Не подставляй выдуманные цифры и не возвращай статус. Поле number содержит исходный или пересчитанный числовой результат, value — отображение, formula — выражение.`
 
-func (m Model) Finance(ctx context.Context, card Card, book Book) (Finance, error) {
+func (m Model) Finance(ctx context.Context, card domain.Card, book Book) (Finance, error) {
 	var answer struct {
 		Checks     []Finding     `json:"checks"`
 		Amount     *AmountSource `json:"amount"`
@@ -41,7 +43,7 @@ func (m Model) Finance(ctx context.Context, card Card, book Book) (Finance, erro
 	report.Source = m.Source()
 	return report, err
 }
-func Assess(card Card, book Book, findings []Finding, source *AmountSource, parts ...Component) (Finance, error) {
+func Assess(card domain.Card, book Book, findings []Finding, source *AmountSource, parts ...Component) (Finance, error) {
 	index := book.Index()
 	allowed := map[string]string{}
 	for _, r := range Rules {

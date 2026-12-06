@@ -1,0 +1,108 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/n1x9s/gpb/internal/domain"
+	"github.com/n1x9s/gpb/internal/repository"
+)
+
+type Initiatives struct{ Repo repository.Catalog }
+
+func (s Initiatives) Create(ctx context.Context, r domain.Request, c domain.Card) (domain.EditResult, error) {
+	var empty domain.EditResult
+	if c.ID != "" {
+		return empty, domain.NewError(domain.Invalid, "invalid_card", "ID присваивает сервис.")
+	}
+	if c.Stage == "" {
+		c.Stage = "idea"
+	}
+	if err := c.Validate(); err != nil {
+		return empty, domain.NewError(domain.Unprocessable, "invalid_card", err.Error())
+	}
+	if r.User.Role == domain.Manager {
+		return empty, domain.ErrForbidden
+	}
+	return command(ctx, s.Repo, r, c, func(tx repository.Tx) (domain.EditResult, error) {
+		id, err := tx.CreateCard(ctx, c, r.User.ID)
+		if err != nil {
+			return empty, err
+		}
+		return domain.EditResult{ID: id}, audit(ctx, tx, r, id, "", "", "initiative_created", "Карточка инициативы создана.", nil)
+	})
+}
+
+func (s Initiatives) Edit(ctx context.Context, r domain.Request, id string, in domain.EditCard) (domain.EditResult, error) {
+	var empty domain.EditResult
+	if in.Revision == nil {
+		return empty, domain.NewError(domain.Invalid, "missing_revision", "Укажите expected_revision из карточки.")
+	}
+	return command(ctx, s.Repo, r, in, func(tx repository.Tx) (domain.EditResult, error) {
+		c, err := tx.LockCard(ctx, id)
+		if err != nil {
+			return empty, err
+		}
+		if !r.User.CanWrite(c.Owner) {
+			return empty, domain.ErrForbidden
+		}
+		if c.Revision != *in.Revision {
+			return empty, domain.ErrRevision
+		}
+		for _, p := range []struct{ dst, src *string }{{&c.Title, in.Title}, {&c.Description, in.Description}, {&c.Department, in.Department}, {&c.Stage, in.Stage}, {&c.Process, in.Process}, {&c.ExpectedOutcome, in.ExpectedOutcome}} {
+			if p.src != nil {
+				*p.dst = *p.src
+			}
+		}
+		if err = c.Validate(); err != nil {
+			return empty, domain.NewError(domain.Unprocessable, "invalid_card", err.Error())
+		}
+		if err = tx.UpdateCard(ctx, c.Card); err != nil {
+			return empty, err
+		}
+		return domain.EditResult{ID: c.ID, Revision: c.Revision + 1}, audit(ctx, tx, r, c.ID, "", "", "initiative_updated", "Обновлены поля карточки.", nil)
+	})
+}
+
+func (s Initiatives) List(ctx context.Context, f domain.Filter, p domain.Page) (*domain.RegistryPage, error) {
+	return s.Repo.List(ctx, f, p)
+}
+
+func (s Initiatives) Detail(ctx context.Context, u domain.User, id string) (*domain.CardDetail, error) {
+	return s.Repo.Detail(ctx, id, u.ID, u.CanReview())
+}
+
+func (s Initiatives) History(ctx context.Context, u domain.User, id string, p domain.Page) ([]domain.VersionHistory, error) {
+	return s.Repo.History(ctx, id, u.ID, u.CanReview(), p)
+}
+
+func (s Initiatives) Analytics(ctx context.Context, f domain.Filter) (*domain.Analytics, error) {
+	return s.Repo.Analytics(ctx, f)
+}
+
+func (s Initiatives) Import(ctx context.Context, input io.Reader) error {
+	var items []struct {
+		domain.Card
+		ExternalID string `json:"external_id"`
+	}
+	if err := json.NewDecoder(input).Decode(&items); err != nil {
+		return err
+	}
+	return s.Repo.WithinTx(ctx, func(tx repository.Tx) error {
+		for _, item := range items {
+			if strings.TrimSpace(item.ExternalID) == "" {
+				return fmt.Errorf("в стартовом наборе отсутствует external_id")
+			}
+			if err := item.Validate(); err != nil {
+				return err
+			}
+			if err := tx.SeedCard(ctx, item.ExternalID, item.Card); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

@@ -8,86 +8,98 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/n1x9s/gpb/internal/checks"
-	"github.com/n1x9s/gpb/internal/registry"
+	"github.com/n1x9s/gpb/internal/config"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
+	"github.com/n1x9s/gpb/internal/service"
+	"github.com/n1x9s/gpb/internal/storage"
+	"github.com/n1x9s/gpb/internal/transport/httpapi"
+	"github.com/n1x9s/gpb/internal/worker"
 )
 
-func env(key, defaultValue string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return defaultValue
-}
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	if err := run(); err != nil {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := run(ctx, os.Args[1:]); err != nil {
 		slog.Error("Остановка сервиса", "error", err)
 		os.Exit(1)
 	}
 }
-func run() error {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	if len(os.Args) != 2 {
+
+func run(ctx context.Context, args []string) error {
+	if len(args) != 1 || (args[0] != "api" && args[0] != "worker") {
 		return fmt.Errorf("ожидается registry api или registry worker")
 	}
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" && os.Getenv("PGHOST") == "" {
-		dsn = "postgres://gpb:gpb@localhost:5432/gpb?sslmode=disable"
+	cfg, err := config.Load()
+	if err != nil {
+		return err
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	s := registry.Store{DB: pool, Files: env("FILES_DIR", "./var/files")}
-	if err = s.Migrate(ctx); err != nil {
+	repo := postgres.New(pool)
+	if err = repo.Migrate(ctx); err != nil {
 		return err
 	}
-	if err = s.Seed(ctx, os.Getenv("SEED_FILE")); err != nil {
-		return err
-	}
-	switch os.Args[1] {
-	case "api":
-		server, err := registry.NewServer(s, env("APP_USERS", "author:author:demo-author,reviewer:reviewer:demo-reviewer,manager:manager:demo-manager"))
+	archive := storage.Directory{Root: cfg.FilesDir}
+	catalog := service.Initiatives{Repo: repo}
+	if cfg.SeedFile != "" {
+		file, err := os.Open(cfg.SeedFile)
 		if err != nil {
 			return err
 		}
-		httpd := http.Server{Addr: env("LISTEN_ADDR", ":8080"), Handler: server.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 70 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
-		go func() {
-			<-ctx.Done()
-			stop, done := context.WithTimeout(context.Background(), 8*time.Second)
-			defer done()
-			_ = httpd.Shutdown(stop)
-		}()
-		slog.Info("API запущен", "address", httpd.Addr)
-		err = httpd.ListenAndServe()
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+		err = catalog.Import(ctx, file)
+		file.Close()
+		if err != nil {
+			return fmt.Errorf("стартовый реестр: %w", err)
 		}
-		return err
-	case "worker":
-		count, err := strconv.Atoi(env("WORKERS", "2"))
-		if err != nil || count < 1 || count > 16 {
-			return fmt.Errorf("WORKERS должен быть от 1 до 16")
-		}
-		worker := registry.Worker{Store: s, Model: checks.Model{BaseURL: os.Getenv("LLM_BASE_URL"), Model: os.Getenv("LLM_MODEL"), Key: os.Getenv("LLM_API_KEY")}, Lease: 60 * time.Second, MaxAttempts: 3}
-		slog.Info("Worker запущен", "concurrency", count, "model_configured", worker.Model.BaseURL != "" && worker.Model.Model != "")
-		done := make(chan struct{}, count+1)
-		go func() { worker.Reconcile(ctx); done <- struct{}{} }()
-		for range count {
-			go func() { worker.Run(ctx); done <- struct{}{} }()
-		}
-		for range count + 1 {
-			<-done
-		}
-		return nil
-	default:
-		return fmt.Errorf("неизвестный режим %s", os.Args[1])
 	}
+	if args[0] == "api" {
+		server, err := httpapi.New(catalog, service.Files{Repo: repo, Archive: archive}, service.Tasks{Repo: repo}, repo.Ping, cfg.Accounts)
+		if err != nil {
+			return err
+		}
+		return serve(ctx, cfg.ListenAddr, server.Handler())
+	}
+	model := checks.Model{BaseURL: cfg.ModelURL, Model: cfg.ModelName, Key: cfg.ModelKey}
+	pipeline := &service.Pipeline{Repo: repo, Archive: archive, Analyzer: model, ModelName: cfg.ModelName, MaxAttempts: 3}
+	jobs := worker.Worker{Queue: repo, Pipeline: pipeline, Lease: time.Minute}
+	slog.Info("Воркер запущен", "concurrency", cfg.Workers, "model_configured", cfg.ModelURL != "" && cfg.ModelName != "")
+	var group sync.WaitGroup
+	group.Go(func() { jobs.Reconcile(ctx) })
+	for range cfg.Workers {
+		group.Go(func() { jobs.Run(ctx) })
+	}
+	group.Wait()
+	return nil
+}
+
+func serve(ctx context.Context, addr string, handler http.Handler) error {
+	server := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 70 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		<-ctx.Done()
+		stop, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := server.Shutdown(stop); err != nil {
+			slog.Error("Завершение HTTP-сервера", "error", err)
+		}
+	}()
+	slog.Info("API запущен", "address", addr)
+	err := server.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		<-finished
+		return nil
+	}
+	return err
 }

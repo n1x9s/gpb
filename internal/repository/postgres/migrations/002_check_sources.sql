@@ -1,0 +1,9 @@
+CREATE OR REPLACE VIEW registry_cards AS SELECT i.*,t.status AS processing_status,t.step AS current_step,t.novelty->>'status' AS novelty_status,
+ t.finance->>'status' AS current_finance_status,t.block_reason,t.error_code,
+ last_result.finance->>'status' AS validation_status, last_result.id AS validation_task_id,
+ last_result.finance->'amount' AS amount,
+ last_result.finance->>'source' AS validation_source, t.novelty->>'source' AS novelty_source
+ FROM initiatives i LEFT JOIN runs t ON t.id=i.current_task_id
+ LEFT JOIN LATERAL (SELECT r.id,r.finance FROM runs r JOIN file_versions v ON v.id=r.version_id
+ WHERE r.initiative_id=i.id AND r.finance IS NOT NULL AND v.version_no IS NOT NULL
+ ORDER BY v.version_no DESC,r.created_at DESC,r.id DESC LIMIT 1) last_result ON true;

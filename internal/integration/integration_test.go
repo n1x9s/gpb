@@ -1,4 +1,4 @@
-package registry
+package integration_test
 
 import (
 	"bytes"
@@ -16,13 +16,23 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/n1x9s/gpb/internal/checks"
+	"github.com/n1x9s/gpb/internal/domain"
+	"github.com/n1x9s/gpb/internal/repository/postgres"
+	"github.com/n1x9s/gpb/internal/service"
+	"github.com/n1x9s/gpb/internal/storage"
+	"github.com/n1x9s/gpb/internal/transport/httpapi"
+	"github.com/n1x9s/gpb/internal/worker"
 )
 
 type integration struct {
-	t *testing.T
-	Store
-	worker        Worker
+	t             *testing.T
+	DB            *pgxpool.Pool
+	Files         string
+	repo          *postgres.Store
+	pipeline      *service.Pipeline
+	worker        worker.Worker
 	http          http.Handler
 	calls         atomic.Int32
 	duplicate     atomic.Bool
@@ -41,7 +51,7 @@ func newIntegration(t *testing.T) *integration {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema := "test_" + strings.ReplaceAll(uuid(), "-", "")
+	schema := "test_" + strings.ReplaceAll(domain.NewID(), "-", "")
 	if _, err = root.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
@@ -56,21 +66,23 @@ func newIntegration(t *testing.T) *integration {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	h := &integration{t: t, Store: Store{db, t.TempDir()}}
-	if err = h.Migrate(ctx); err != nil {
+	h := &integration{t: t, DB: db, Files: t.TempDir(), repo: postgres.New(db)}
+	archive := storage.Directory{Root: h.Files}
+	if err = h.repo.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err = h.Migrate(ctx); err != nil {
+	if err = h.repo.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := NewServer(h.Store, "ann:author:pw,other:author:pw,rev:reviewer:pw")
+	srv, err := httpapi.New(service.Initiatives{Repo: h.repo}, service.Files{Repo: h.repo, Archive: archive}, service.Tasks{Repo: h.repo}, h.repo.Ping, "ann:author:pw,other:author:pw,rev:reviewer:pw")
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.http = srv.Handler()
 	provider := httptest.NewServer(http.HandlerFunc(h.mock))
 	t.Cleanup(provider.Close)
-	h.worker = Worker{Store: h.Store, Lease: time.Minute, MaxAttempts: 3, Model: checks.Model{BaseURL: provider.URL + "/v1", Model: "contract-fixture"}}
+	h.pipeline = &service.Pipeline{Repo: h.repo, Archive: archive, Analyzer: checks.Model{BaseURL: provider.URL + "/v1", Model: "contract-fixture"}, ModelName: "contract-fixture", MaxAttempts: 3}
+	h.worker = worker.Worker{Queue: h.repo, Pipeline: h.pipeline, Lease: time.Minute}
 	return h
 }
 func (h *integration) mock(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +92,7 @@ func (h *integration) mock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Candidates []checks.Card
+		Candidates []domain.Card
 		Workbook   checks.Book
 	}
 	if err := json.Unmarshal([]byte(request.Messages[1].Content), &input); err != nil {
@@ -254,6 +266,13 @@ func TestLiveRegistryPipeline(t *testing.T) {
 		}
 	}
 	card := h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	if card["history_url"] != "/api/v1/initiatives/"+id+"/history" || card["validation_source"] != "llm" || card["novelty_source"] != "registry" {
+		t.Fatal("missing registry projection", card)
+	}
+	version := h.json(200, "GET", "/file-versions/"+initialVersion, "ann", "", nil)
+	if version["version_no"] != float64(1) || version["sha256"] == nil || version["filename"] != "verified.xlsx" {
+		t.Fatal("version metadata", version)
+	}
 	if card["validation_status"] != "verification_error" {
 		t.Fatal(card)
 	}
@@ -290,18 +309,18 @@ func TestRecoveryAndTechnicalFailure(t *testing.T) {
 	id := h.create("Восстановление")
 	up := h.upload(202, id, "verified.xlsx", "")
 	run, version := up["task_id"].(string), up["version_id"].(string)
-	first, err := h.worker.claim(ctx)
+	first, err := h.repo.Claim(ctx, h.worker.Lease)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = h.worker.execute(ctx, first); err != nil {
+	if _, err = h.pipeline.Execute(ctx, first); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = h.DB.Exec(ctx, "UPDATE runs SET lease_until=now()-interval '1 second' WHERE id=$1", run); err != nil {
 		t.Fatal(err)
 	}
-	provider := h.worker.Model
-	h.worker.Model = checks.Model{}
+	provider := h.pipeline.Analyzer
+	h.pipeline.Analyzer = checks.Model{}
 	failed := h.finish(run)
 	if failed["error_code"] != "llm_not_configured" || failed["step"] != "finance" || failed["finance"] != nil || failed["novelty"].(object)["status"] != "new" {
 		t.Fatal(failed)
@@ -310,7 +329,7 @@ func TestRecoveryAndTechnicalFailure(t *testing.T) {
 	if err = h.DB.QueryRow(ctx, "SELECT count(*) FROM checkpoints WHERE run_id=$1", run).Scan(&steps); err != nil || steps != 3 {
 		t.Fatal(steps, err)
 	}
-	h.worker.Model = provider
+	h.pipeline.Analyzer = provider
 	h.json(202, "POST", "/tasks/"+run+"/retry", "ann", "resume", nil)
 	if res := h.finish(run); res["finance"].(object)["status"] != "verified" {
 		t.Fatal(res)

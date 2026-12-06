@@ -1,0 +1,69 @@
+package postgres
+
+import (
+	"context"
+	_ "embed"
+
+	"github.com/n1x9s/gpb/internal/domain"
+)
+
+// The list and analytics queries share the same filtered registry snapshot.
+var (
+	//go:embed queries/filter.sql
+	filteredRegistry string
+	//go:embed queries/list.sql
+	listSQL string
+	//go:embed queries/detail.sql
+	detailSQL string
+	//go:embed queries/history.sql
+	historySQL string
+	//go:embed queries/analytics.sql
+	analyticsSQL string
+	//go:embed queries/task.sql
+	taskSQL string
+)
+
+func params(f domain.Filter) []any {
+	return []any{f.Search, f.Department, f.Stage, f.Validation, f.Novelty, f.From, f.Until}
+}
+
+func (s *Store) List(ctx context.Context, f domain.Filter, p domain.Page) (*domain.RegistryPage, error) {
+	var data *domain.RegistryPage
+	err := s.pool.QueryRow(ctx, filteredRegistry+listSQL, append(params(f), p.Limit, p.Offset)...).Scan(&data)
+	return data, translate(err)
+}
+
+func (s *Store) Detail(ctx context.Context, id, user string, allDrafts bool) (*domain.CardDetail, error) {
+	var data *domain.CardDetail
+	err := s.pool.QueryRow(ctx, detailSQL, id, user, allDrafts).Scan(&data)
+	return data, translate(err)
+}
+
+func (s *Store) History(ctx context.Context, id, user string, allDrafts bool, p domain.Page) ([]domain.VersionHistory, error) {
+	var data []domain.VersionHistory
+	err := s.pool.QueryRow(ctx, historySQL, id, user, allDrafts, p.Limit, p.Offset).Scan(&data)
+	return data, translate(err)
+}
+
+func (s *Store) Analytics(ctx context.Context, f domain.Filter) (*domain.Analytics, error) {
+	var data *domain.Analytics
+	err := s.pool.QueryRow(ctx, filteredRegistry+analyticsSQL, params(f)...).Scan(&data)
+	return data, translate(err)
+}
+
+func (s *Store) Task(ctx context.Context, id string) (domain.View[*domain.TaskDetail], error) {
+	var v domain.View[*domain.TaskDetail]
+	err := s.pool.QueryRow(ctx, taskSQL, id).Scan(&v.Data, &v.Owner, &v.Draft, &v.Status)
+	return v, translate(err)
+}
+
+func (s *Store) Logs(ctx context.Context, id string) (domain.View[[]domain.AuditEntry], error) {
+	var v domain.View[[]domain.AuditEntry]
+	err := s.pool.QueryRow(ctx, `SELECT coalesce((
+        SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id)
+        FROM audit_events a WHERE a.run_id = t.id
+    ), '[]'::jsonb), i.created_by
+    FROM runs t JOIN initiatives i ON i.id = t.initiative_id
+    WHERE t.id = $1`, id).Scan(&v.Data, &v.Owner)
+	return v, translate(err)
+}

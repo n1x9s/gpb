@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/n1x9s/gpb/internal/domain"
+
 	"github.com/xuri/excelize/v2"
 )
 
@@ -91,7 +93,7 @@ func rulesOK(ref Ref) []Finding {
 func TestVerdictAndEvidence(t *testing.T) {
 	ref := Ref{"Лист 3", "G9"}
 	book := Book{Cells: []Cell{{Ref: ref, Number: "1.80125"}}}
-	card := Card{Stage: "pilot"}
+	card := domain.Card{Stage: "pilot"}
 	fs := rulesOK(ref)
 	src := &AmountSource{ref, "million_rub", "annual", "forecast"}
 	for _, c := range []struct{ outcome, status string }{{"ok", "verified"}, {"missing", "insufficient_data"}, {"error", "verification_error"}} {
@@ -146,10 +148,10 @@ func TestSemanticContract(t *testing.T) {
 	}))
 	defer srv.Close()
 	m := Model{BaseURL: srv.URL + "/v1", Model: "contract-test", Key: "test"}
-	card := Card{ID: "a", Title: "Контроль", Description: "Бухгалтер сверяет счета"}
+	card := domain.Card{ID: "a", Title: "Контроль", Description: "Бухгалтер сверяет счета"}
 	for _, value := range []string{"ok", "omitted", "foreign", "bad", "rate"} {
 		mode = value
-		res, err := m.Novelty(context.Background(), card, []Card{card, {ID: "b", Title: "До оплаты", Description: "Верификация выставленных сумм"}})
+		res, err := m.Novelty(context.Background(), card, []domain.Card{card, {ID: "b", Title: "До оплаты", Description: "Верификация выставленных сумм"}})
 		if value == "ok" {
 			if err != nil || res.Status != "similar" || res.Compared != 1 || res.Matches[0].ID != "b" {
 				t.Fatalf("%+v %v", res, err)
@@ -160,7 +162,7 @@ func TestSemanticContract(t *testing.T) {
 			expectCode(t, err, "llm_invalid_response")
 		}
 	}
-	res, err := (Model{}).Novelty(context.Background(), card, []Card{card})
+	res, err := (Model{}).Novelty(context.Background(), card, []domain.Card{card})
 	if err != nil || res.Status != "new" {
 		t.Fatal(res, err)
 	}

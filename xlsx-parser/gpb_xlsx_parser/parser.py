@@ -127,7 +127,7 @@ def preflight(data, limits):
 
 def unknown_currency_scale(value):
     """Detect an explicitly or ambiguously scaled currency without converting it."""
-    text=str(value)
+    text=re.sub(r'(?i)(?<!\w)T\s*[+-]\s*\d+(?!\w)',lambda m:' '*len(m.group(0)),str(value))
     currency=r'(?:рубл(?:ь|я|и|ей|ю|е|ям|ями|ях)(?!\w)|руб\.?(?!\w)|у\.\s*е\.|ден\.\s*ед\.)'
     # Conservative: a numeric factor immediately preceding currency is unknown,
     # unless the surrounding words explicitly state that it is an amount.
@@ -322,6 +322,16 @@ def _parse(data, cfg, profile, task_id, version_id, scope_sheet, scope_range, co
             for key,definition in cfg['parameters'].items():
                 matches=[s for s in definition['synonyms'] if norm(s) in norm(lab['value'])]
                 if not matches: continue
+                if key=='exposure' and re.match(r'(?i)^\s*если\b',lab['value']):
+                    # A conditional line beneath an explicit cost-result heading
+                    # describes the result scenario, not the input customer base.
+                    for prev in range(lab['row']-1,max(0,lab['row']-6),-1):
+                        prior=cells.get((prev,lab['column']));text=prior.get('value') if prior else None
+                        if not isinstance(text,str):break
+                        if re.match(r'(?i)^\s*если\b',text):continue
+                        if re.search(r'(?i)оценк[а-яё]*\s+предотвраща[а-яё]*\s+издерж',text):matches=[]
+                        break
+                    if not matches:continue
                 # Expand a merged label's right boundary but retain its anchor as evidence.
                 edge=lab['column']
                 if lab['merged_range']:

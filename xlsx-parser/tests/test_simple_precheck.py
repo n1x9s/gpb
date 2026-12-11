@@ -87,4 +87,83 @@ class SimpleTests(unittest.TestCase):
   e,r=self.calc(conflict);c=next(x for x in e['candidates'] if x['parameter']=='net_effect');self.assertIsNone(c['period']);self.assertTrue(c['period_conflict']);self.assertEqual({x['period'] for x in c['period_sources']},{'2025','2026'});self.assertEqual(r['status'],'needs_clarification');self.assertIn('context_conflict',[q['code'] for q in r['questions']])
   def ambiguous(w):w.active['A1']='Чистый эффект 2025–2026';w.active['B1']=10
   e,r=self.calc(ambiguous);c=next(x for x in e['candidates'] if x['parameter']=='net_effect');self.assertIsNone(c['period']);self.assertTrue(c['period_conflict']);self.assertEqual(r['status'],'needs_clarification')
+ def test_composite_selection_is_bound_and_preserves_distinct_sources(self):
+  def setup(w):s=w.active;s['A1']='Чистый эффект';s['B1']=100;s['A5']='Чистый эффект';s['B5']=200
+  e,r=self.calc(setup);q=next(x for x in r['questions'] if x['code']=='file_source_conflict');ids=[x['id'] for x in q['candidates']];req=copy.deepcopy(self.req)
+  req['selection']={'net_effect':{'mode':'composite','selected_ids':ids,'rejected_ids':[],'confirmed':True,'provenance':'Автор','reason':'Разные направления','version_id':'v1','context_version':'c1','source_sha256':e['source_sha256']}}
+  r=precheck(e,req);self.assertEqual(r['status'],'ready_for_ai');self.assertEqual(r['ai_input']['selection'],req['selection']);self.assertEqual(r['ai_input']['extraction'],e)
+  for field,value in [('source_sha256','0'*64),('version_id','other'),('context_version','other'),('selected_ids',[ids[0],ids[0]]),('rejected_ids',[ids[0]])]:
+   bad=copy.deepcopy(req);bad['selection']['net_effect'][field]=value;self.assertEqual(precheck(e,bad)['status'],'needs_clarification')
+  bad=copy.deepcopy(req);bad['selection']['net_effect']['selected_ids']=[ids[0],'context:fake'];self.assertEqual(precheck(e,bad)['status'],'needs_clarification')
+ def test_composite_does_not_override_period_conflict_or_missing_cache(self):
+  def setup(w):s=w.active;s['A1']='Показатель';s['B1']=2026;s['A2']='Чистый эффект 2025';s['B2']=10;s['A4']='Чистый эффект';s['B4']=20
+  e,r=self.calc(setup);q=next(x for x in r['questions'] if x['code']=='file_source_conflict');ids=[x['id'] for x in q['candidates']];req=copy.deepcopy(self.req);req['selection']={'net_effect':{'mode':'composite','selected_ids':ids,'rejected_ids':[],'confirmed':True,'provenance':'Автор','reason':'Разные строки','version_id':'v1','context_version':'c1','source_sha256':e['source_sha256']}};r=precheck(e,req);self.assertEqual(r['status'],'needs_clarification');self.assertIn('context_conflict',[x['code'] for x in r['questions']])
+ def test_structured_table_retains_rows_without_forced_source_selection(self):
+  def setup(w):
+   s=w.active;s['A1']='Направление';s['B1']='Чистый эффект';
+   for row,name,value in [(2,'Первое',10),(3,'Второе',20),(4,'Третье',30)]:s.cell(row,1,name);s.cell(row,2,value)
+  e,r=self.calc(setup);self.assertEqual(r['status'],'ready_for_ai');table=next(x for x in r['ai_input']['composite_tables'] if x['candidate_parameter_hint']=='net_effect');self.assertEqual([x['coordinate'] for x in table['cells']],['B2','B3','B4']);self.assertEqual([x['row_label']['text'] for x in table['cells']],['Первое','Второе','Третье']);self.assertEqual(r['ai_input']['extraction'],e)
+  def ambiguous(w):
+   s=w.active;s['A1']='Направление';s['B1']='Чистый эффект';
+   for row,name,value in [(2,'Одна строка',10),(3,'Одна строка',20),(4,'Одна строка',30)]:s.cell(row,1,name);s.cell(row,2,value)
+  _,r=self.calc(ambiguous);self.assertEqual(r['status'],'needs_clarification');self.assertIn('file_source_conflict',[x['code'] for x in r['questions']])
+ def test_supplied_composite_table_keeps_directions(self):
+  paths=glob.glob('/Users/idg0d/Downloads/OCR*5.1 (1).xlsx')
+  if not paths:self.skipTest('source unavailable')
+  e=parse(paths[0],task_id='task',version_id='v1');req=copy.deepcopy(self.req);req['areas']=[{'sheet':'Автоматизация ввода данных','range':'A12:M18','confirmed':True,'provenance':'Учебный сценарий'}];r=precheck(e,req);self.assertEqual(r['status'],'needs_clarification');self.assertEqual([q['code'] for q in r['questions']],['financial_translation']);self.assertTrue(any(x.get('value_coordinate')=='E25' and x.get('outside_confirmed_area') is True for x in r['questions'][0]['candidates']));tables={t['candidate_parameter_hint']:t for t in r['composite_tables']};self.assertEqual(len(tables['effect']['cells']),6);self.assertEqual(len(tables['operation_volume']['cells']),6);self.assertEqual([x['coordinate'] for x in tables['operation_volume']['cells']],['D13','D14','D15','D16','D17','D18']);self.assertEqual(tables['effect']['cells'][0]['row_label']['coordinate'],'B13');self.assertEqual(tables['effect']['cells'][0]['column_header']['coordinate'],'K12');req['context_sources']={'net_effect':[{'id':'money','value':0,'confirmed':True,'provenance':'Автор','context_version':'c1'}]};ready=precheck(e,req);self.assertEqual(ready['status'],'ready_for_ai');self.assertFalse(any(x['coordinate'] in ('C13','E13') for x in ready['ai_input']['evidence']))
+ def test_period_number_is_not_currency_scale(self):
+  from gpb_xlsx_parser.parser import unknown_currency_scale
+  self.assertFalse(unknown_currency_scale('Стоимость ч/ч T+1, у.е.'))
+  self.assertTrue(unknown_currency_scale('Стоимость T+1, 100 у.е.'))
+ def test_supplied_composite_extended_periods(self):
+  paths=glob.glob('/Users/idg0d/Downloads/OCR*5.1 (1).xlsx')
+  if not paths:self.skipTest('source unavailable')
+  e=parse(paths[0],task_id='task',version_id='v1');req=copy.deepcopy(self.req);req['areas']=[{'sheet':'Автоматизация ввода данных','range':'A12:M25','confirmed':True,'provenance':'Учебный сценарий'}];r=precheck(e,req);self.assertEqual(r['status'],'ready_for_ai');self.assertEqual(r['questions'],[]);c=[x for x in e['candidates'] if x['sheet']=='Автоматизация ввода данных' and x['parameter']=='expense_reduction' and x['value_coordinate'] in ('E25','F25','G25')];self.assertEqual([(x['value_coordinate'],x['period']) for x in c],[('E25','T+1'),('F25','T+2'),('G25','T+3')])
+ def test_scenario_columns_need_clarification(self):
+  def setup(w):
+   s=w.active;s['A1']='Наименование показателя';s['B1']='Чистый эффект базовый';s['C1']='Чистый эффект целевой'
+   for row,name,left,right in [(2,'Направление А',10,20),(3,'Направление Б',30,40),(4,'Направление В',50,60)]:s.cell(row,1,name);s.cell(row,2,left);s.cell(row,3,right)
+  _,r=self.calc(setup);self.assertEqual(r['status'],'needs_clarification');self.assertIn('file_source_conflict',[x['code'] for x in r['questions']])
+ def test_rejected_cells_not_evidence_but_retained_in_extraction(self):
+  def setup(w):s=w.active;s['A1']='Чистый эффект';s['B1']=100;s['A3']='Чистый эффект';s['B3']=200
+  e,r=self.calc(setup);q=next(x for x in r['questions'] if x['code']=='file_source_conflict');ids=[x['id'] for x in q['candidates']];req=copy.deepcopy(self.req);req['selection']={'net_effect':{'selected_id':ids[0],'rejected_ids':[ids[1]],'confirmed':True,'provenance':'Автор','reason':'выбор'}}
+  r=precheck(e,req);self.assertEqual(r['status'],'ready_for_ai');self.assertEqual(r['ai_input']['evidence'],[{'sheet':'Sheet','coordinate':'B1'}]);self.assertEqual(r['ai_input']['extraction'],e)
+  req['context_sources']={'net_effect':[{'id':'out','value':0,'confirmed':True,'provenance':'Автор','context_version':'c1'}]};req['selection']['net_effect'].update(selected_id='context:out',rejected_ids=ids)
+  r=precheck(e,req);self.assertEqual(r['status'],'ready_for_ai');self.assertEqual(r['ai_input']['evidence'],[]);self.assertEqual(r['ai_input']['extraction'],e)
+ def test_composite_distinct_explicit_year_columns_remain_separate(self):
+  def setup(w):
+   s=w.active;s['A1']='Наименование показателя';s['B1']='Чистый эффект 2025';s['C1']='Чистый эффект 2026'
+   for row,name in [(2,'Направление А'),(3,'Направление Б'),(4,'Направление В')]:s.cell(row,1,name);s.cell(row,2,row);s.cell(row,3,row+10)
+  _,r=self.calc(setup);self.assertEqual(r['status'],'ready_for_ai');t=next(t for t in r['ai_input']['composite_tables'] if t['candidate_parameter_hint']=='net_effect');self.assertEqual({x['period'] for x in t['cells']},{'2025','2026'})
+ def test_individual_staff_rates_are_separate_not_conflicts(self):
+  def setup(w):
+   s=w.active;s['A1']='расчётная стоимость одного часа сотрудника';s['A2']='в т.ч. расчётная стоимость одного часа сотрудника IT';s['B2']=11.655;s['A3']='в т.ч. расчётная стоимость одного часа сотрудника ОП-1';s['B3']=4.588;s['A5']='Чистый эффект';s['B5']=5
+  _,r=self.calc(setup);self.assertEqual(r['status'],'ready_for_ai');t=next(x for x in r['ai_input']['composite_tables'] if x['candidate_parameter_hint']=='hour_cost');self.assertEqual([x['coordinate'] for x in t['cells']],['B2','B3'])
+  def ambiguous(w):
+   s=w.active;s['A1']='расчётная стоимость одного часа сотрудника';s['A2']='в т.ч. расчётная стоимость одного часа сотрудника IT';s['B2']=11;s['A3']='в т.ч. расчётная стоимость одного часа сотрудника IT';s['B3']=4;s['A5']='Чистый эффект';s['B5']=5
+  _,r=self.calc(ambiguous);self.assertEqual(r['status'],'needs_clarification');self.assertTrue(any(x.get('parameter')=='hour_cost' for x in r['questions']))
+ def test_conditional_monetary_result_not_exposure(self):
+  def setup(w):
+   s=w.active;s['A1']='Текущая клиентская база';s['B1']=100;s['A2']='Плановый прирост клиентской базы';s['B2']=20;s['A3']='Оценка предотвращаемых издержек (верхняя граница):';s['A4']='Если проверить только плановый прирост клиентской базы';s['B4']=500
+  e,r=self.calc(setup);self.assertFalse(any(c['parameter']=='exposure' and c['value_coordinate']=='B4' for c in e['candidates']));self.assertFalse(any(q.get('parameter')=='exposure' for q in r['questions']));self.assertTrue(any(c['coordinate']=='B4' and c['value']==500 for c in e['sheets'][0]['cells']))
+ def test_supplied_other_sheets_roles_and_conditional_result(self):
+  paths=glob.glob('/Users/idg0d/Downloads/OCR*5.1 (1).xlsx')
+  if not paths:self.skipTest('source unavailable')
+  e=parse(paths[0],task_id='task',version_id='v1');req=copy.deepcopy(self.req);req['areas']=[{'sheet':'OCR отчётность','range':'C6:M33','confirmed':True,'provenance':'Учебный сценарий'}];r=precheck(e,req);self.assertFalse(any(q.get('parameter')=='hour_cost' for q in r['questions']));t=next(t for t in r['composite_tables'] if t['candidate_parameter_hint']=='hour_cost');self.assertEqual({x['coordinate'] for x in t['cells']},{'E13','E14','E15'})
+  req['areas']=[{'sheet':'Проверка первичных документов','range':'A2:B9','confirmed':True,'provenance':'Учебный сценарий'}];r=precheck(e,req);self.assertFalse(any(c['parameter']=='exposure' and c['sheet']=='Проверка первичных документов' and c['value_coordinate']=='A8' for c in e['candidates']));self.assertFalse(any(q.get('parameter')=='exposure' for q in r['questions']));self.assertTrue(any(t['candidate_parameter_hint']=='exposure' for t in r['composite_tables']))
+ def test_numeric_scope_asks_for_missing_labels_not_numbers(self):
+  def setup(w):s=w.active;s['A1']='Доходы';s['B1']=100;s['C1']=200
+  req=copy.deepcopy(self.req);req['areas'][0]['range']='B1:C1';_,r=self.calc(setup,req);q=next(x for x in r['questions'] if x['code']=='calculation_labels');self.assertNotIn('calculation_numbers',[x['code'] for x in r['questions']]);self.assertTrue(any(x.get('coordinate')=='A1' and x.get('outside_confirmed_area') is True for x in q['candidates']))
+ def test_no_numbers_asks_for_numbers(self):
+  def setup(w):w.active['A1']='Доходы'
+  _,r=self.calc(setup);codes=[q['code'] for q in r['questions']];self.assertIn('calculation_numbers',codes);self.assertNotIn('calculation_labels',codes)
+ def test_dash_remains_unknown_with_numeric_neighbours_and_formula(self):
+  def setup(w):s=w.active;s['A1']='Доходы';s['B1']='-';s['C1']=3;s['A3']='Чистый эффект';s['B3']='=B1+1'
+  e,r=self.calc(setup);self.assertIn('value_type',[q['code'] for q in r['questions']]);self.assertIn('formula_cache',[q['code'] for q in r['questions']]);self.assertEqual(next(x for x in e['sheets'][0]['cells'] if x['coordinate']=='B1')['value'],'-')
+ def test_supplied_narrow_ocr_scopes_ask_only_for_missing_labels(self):
+  paths=glob.glob('/Users/idg0d/Downloads/OCR*5.1 (1).xlsx')
+  if not paths:self.skipTest('source unavailable')
+  e=parse(paths[0],task_id='task',version_id='v1');req=copy.deepcopy(self.req)
+  for area in ('E16:I19','F24:M33','F16:M16'):
+   req['areas']=[{'sheet':'OCR отчётность','range':area,'confirmed':True,'provenance':'Учебная проверка'}];r=precheck(e,req);codes=[q['code'] for q in r['questions']];self.assertIn('calculation_labels',codes);self.assertNotIn('calculation_numbers',codes)
 if __name__=='__main__':unittest.main()

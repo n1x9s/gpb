@@ -21,7 +21,7 @@ class AdapterTests(unittest.TestCase):
  def test_ready_full_data_and_zero(self):
   before=self.book.read_bytes();q,r=self.run_adapter();self.assertEqual(q.returncode,0);self.assertEqual(q.stdout,b'');self.assertEqual(q.stderr,b'');self.assertEqual(r['status'],'ready_for_ai');a=r['ai_input'];self.assertEqual(a['source_sha256'],hashlib.sha256(before).hexdigest());self.assertEqual((a['task_id'],a['version_id'],a['context_version']),('task','v1','c1'));self.assertEqual(len(a['extraction']['sheets']),2);self.assertEqual(a['selected_fields']['incremental_cost']['source']['value'],0);self.assertEqual(self.book.read_bytes(),before);self.assertFalse(any(x.name.startswith('gpb-parser-') or x.name.startswith('.gpb-result-') for x in self.dir.iterdir()))
  def test_no_confirmations_is_clarification(self):
-  q,r=self.run_adapter(context={});self.assertEqual(q.returncode,0);self.assertEqual(r['status'],'needs_clarification');self.assertIsNone(r['ai_input']);self.assertTrue(r['questions']);self.assertEqual(r['rules_version'],'document-sufficiency-2026-12-11-v1')
+  q,r=self.run_adapter(context={});self.assertEqual(q.returncode,0);self.assertEqual(r['status'],'needs_clarification');self.assertIsNone(r['ai_input']);self.assertTrue(r['questions']);self.assertEqual(r['rules_version'],'document-sufficiency-2026-12-11-v2')
  def test_corrupt_and_hash_mismatch(self):
   self.book.write_bytes(b'bad');q,r=self.run_adapter();self.assertNotEqual(q.returncode,0);self.assertEqual(r['status'],'processing_failed');self.assertEqual(r['error']['code'],'invalid_archive');self.assertEqual(r['rules_version'],'methodology-proposal-2026-12-02-v4');self.assertEqual(r['source_sha256'],hashlib.sha256(b'bad').hexdigest());self.assertEqual(q.stdout,b'');self.assertEqual(q.stderr,b'')
   (self.dir/'out.json').unlink();q,r=self.run_adapter(expected='0'*64);self.assertNotEqual(q.returncode,0);self.assertEqual(r['error']['code'],'hash_mismatch');self.assertIsNone(r['ai_input'])
@@ -88,7 +88,7 @@ class AdapterTests(unittest.TestCase):
   self.assertEqual(r['status'],'processing_failed');self.assertEqual(r['error']['code'],'invalid_precheck_result');self.assertIsNone(r['ai_input'])
  def test_simplified_ready_without_questionnaire(self):
   context={'initiative':copy.deepcopy(self.context['initiative']),'areas':copy.deepcopy(self.context['areas'])}
-  q,r=self.run_adapter(context=context);self.assertEqual(q.returncode,0);self.assertEqual(r['status'],'ready_for_ai');a=r['ai_input'];self.assertEqual(a['schema_version'],'ai-input-2.0');self.assertEqual(a['gate_policy'],'document-sufficiency-2026-12-11-v1');self.assertIsNone(a['methodology']);self.assertEqual(a['initiative']['initiative_id'],'one');self.assertEqual(len(a['extraction']['sheets']),2)
+  q,r=self.run_adapter(context=context);self.assertEqual(q.returncode,0);self.assertEqual(r['status'],'ready_for_ai');a=r['ai_input'];self.assertEqual(a['schema_version'],'ai-input-2.0');self.assertEqual(a['gate_policy'],'document-sufficiency-2026-12-11-v2');self.assertIsNone(a['methodology']);self.assertEqual(a['initiative']['initiative_id'],'one');self.assertEqual(len(a['extraction']['sheets']),2)
  def test_simplified_missing_input_and_legacy_mode(self):
   w=openpyxl.load_workbook(self.book);w.active['B5']=None;w.save(self.book);context={'profile':'labor','initiative':copy.deepcopy(self.context['initiative']),'areas':copy.deepcopy(self.context['areas']),'methodology':{'method':'per_operation'}};q,r=self.run_adapter(context=context);self.assertEqual(q.returncode,0);self.assertEqual(r['status'],'needs_clarification');self.assertTrue(any(x.get('code')=='calculation_inputs' for x in r['questions']));self.assertIsNone(r['ai_input'])
  def test_simplified_conflict_requires_existing_selected_source(self):
@@ -105,6 +105,19 @@ class AdapterTests(unittest.TestCase):
   _,r=self.run_adapter(context=context);self.assertEqual(r['status'],'needs_clarification');self.assertIn('effect_basis',[q['code'] for q in r['questions']])
   s['A1']='Сокращение расходов';s['B1']=10;s['A3']='Сокращение сопоставимых расходов';s['B3']=20;w.save(self.book)
   (self.dir/'out.json').unlink();_,r=self.run_adapter(context=context);self.assertEqual(r['status'],'needs_clarification');self.assertIn('file_source_conflict',[q['code'] for q in r['questions']])
+ def test_composite_table_and_bound_multi_selection(self):
+  context={'initiative':copy.deepcopy(self.context['initiative']),'areas':copy.deepcopy(self.context['areas'])}
+  w=openpyxl.Workbook();s=w.active;s.title='Демо';s['A1']='Направление';s['B1']='Чистый эффект'
+  for row,name,value in [(2,'Первое',10),(3,'Второе',20),(4,'Третье',30)]:s.cell(row,1,name);s.cell(row,2,value)
+  w.save(self.book);_,r=self.run_adapter(context=context);self.assertEqual(r['status'],'ready_for_ai');self.assertTrue(r['ai_input']['composite_tables'])
+  s['A3']='Первое';s['A4']='Первое';w.save(self.book);(self.dir/'out.json').unlink();_,r=self.run_adapter(context=context);self.assertEqual(r['status'],'needs_clarification');q=next(x for x in r['questions'] if x['code']=='file_source_conflict');ids=[x['id'] for x in q['candidates'] if x['usable']];
+  context['selection']={'net_effect':{'mode':'composite','selected_ids':ids,'rejected_ids':[x['id'] for x in q['candidates'] if x['id'] not in ids],'confirmed':True,'provenance':'Автор','reason':'Подтверждён состав','version_id':'v1','context_version':'c1','source_sha256':hashlib.sha256(self.book.read_bytes()).hexdigest()}}
+  (self.dir/'out.json').unlink();_,r=self.run_adapter(context=context);self.assertEqual(r['status'],'ready_for_ai');self.assertEqual(r['ai_input']['selection'],context['selection'])
+ def test_selected_external_source_can_have_empty_file_evidence(self):
+  w=openpyxl.Workbook();s=w.active;s.title='Демо';s['A1']='Чистый эффект';s['B1']=100;s['A3']='Чистый эффект';s['B3']=200;w.save(self.book)
+  context={'initiative':copy.deepcopy(self.context['initiative']),'areas':copy.deepcopy(self.context['areas'])};_,r=self.run_adapter(context=context);ids=[x['id'] for x in next(q for q in r['questions'] if q['code']=='file_source_conflict')['candidates']]
+  context['context_sources']={'net_effect':[{'id':'out','value':0,'confirmed':True,'provenance':'Автор','context_version':'c1'}]};context['selection']={'net_effect':{'selected_id':'context:out','rejected_ids':ids,'confirmed':True,'provenance':'Автор','reason':'выбор'}}
+  (self.dir/'out.json').unlink();_,r=self.run_adapter(context=context);self.assertEqual(r['status'],'ready_for_ai');self.assertEqual(r['ai_input']['evidence'],[]);self.assertTrue(r['ai_input']['extraction']['sheets'])
  def test_simplified_packet_tamper_fails_closed(self):
   sys.path.insert(0,str(ROOT));import gpb_precheck_adapter as adapter
   env={'task_id':'task','version_id':'v1','context_version':'c1','expected_initiative_id':'one','expected_sha256':hashlib.sha256(self.book.read_bytes()).hexdigest(),'context':{'initiative':copy.deepcopy(self.context['initiative']),'areas':copy.deepcopy(self.context['areas'])}}

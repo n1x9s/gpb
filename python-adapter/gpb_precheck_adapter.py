@@ -134,7 +134,7 @@ def _validate_ready(payload, extraction, req, envelope, result):
         replay=simple_precheck(extraction,req)
         if not isinstance(replay,dict) or replay.get('status')!='ready_for_ai' or not _same(replay,result): raise ValueError()
         if not isinstance(payload.get('initiative'),dict) or payload['initiative'].get('initiative_id')!=envelope['expected_initiative_id']: raise ValueError()
-        if not _same(payload.get('extraction'),extraction) or not payload.get('evidence'): raise ValueError()
+        if not _same(payload.get('extraction'),extraction) or not isinstance(payload.get('evidence'),list): raise ValueError()
         return True
     if payload.get('schema_version')!='ai-input-1.0': raise ValueError()
     required_keys={'schema_version','task_id','version_id','source_sha256','profile','rules_version','comparison_groups','applied_requirements','methodology','rules_notice','initiative','areas','context_version','selected_fields','context_sources','irrelevant_features','extraction','note'}

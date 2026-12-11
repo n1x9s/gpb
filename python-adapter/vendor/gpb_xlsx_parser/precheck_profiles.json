@@ -1,0 +1,77 @@
+{
+  "version": "methodology-proposal-2026-12-02-v4",
+  "notice": "Предложение предварительного отбора по методологии §§3–5; не согласованная формальная матрица и не финансовая верификация.",
+  "profiles": {
+    "labor": {
+      "name": "Труд",
+      "methodology_based": true,
+      "methods": {
+        "per_operation": {
+          "name": "Сопоставимые операции",
+          "required": {
+            "operation_volume": "Число сопоставимых операций",
+            "unit_time": "Время до",
+            "time_after": "Время после",
+            "hour_cost": "Полная стоимость часа"
+          }
+        },
+        "total_effort": {
+          "name": "Сопоставимые полные трудозатраты",
+          "required": {
+            "effort_before": "Полные трудозатраты до",
+            "effort_after": "Полные трудозатраты после",
+            "hour_cost": "Полная стоимость часа"
+          }
+        },
+        "direct": {
+          "name": "Прямые компоненты",
+          "required": {}
+        }
+      }
+    },
+    "sales": {
+      "name": "Продажи",
+      "methodology_based": true,
+      "methods": {
+        "conversion_lift": {
+          "name": "Контакты × прирост конверсии × маржа",
+          "required": {
+            "exposure": "Подходящие контакты",
+            "conversion_delta": "Прирост конверсии за счёт ИИ",
+            "deal_margin": "Маржа дополнительной сделки"
+          }
+        },
+        "direct": {
+          "name": "Прямые компоненты",
+          "required": {}
+        }
+      }
+    },
+    "losses": {
+      "name": "Потери",
+      "methodology_based": true,
+      "methods": {
+        "loss_totals": {
+          "name": "Потери двух сценариев",
+          "required": {
+            "loss_before": "Потери базового сценария",
+            "loss_after": "Потери сценария с ИИ"
+          }
+        },
+        "frequency_severity": {
+          "name": "Частота и тяжесть",
+          "required": {
+            "exposure": "Число или экспозиция",
+            "error_rate": "Частота событий до",
+            "error_rate_after": "Частота событий после",
+            "incident_cost": "Денежное влияние одного события"
+          }
+        },
+        "direct": {
+          "name": "Прямые компоненты",
+          "required": {}
+        }
+      }
+    }
+  }
+}

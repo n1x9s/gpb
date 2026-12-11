@@ -1,0 +1,246 @@
+{
+  "limits": {
+    "file_bytes": 30000000,
+    "archive_bytes": 150000000,
+    "entry_bytes": 50000000,
+    "entries": 2000,
+    "compression_ratio": 250,
+    "sheets": 100,
+    "rows": 100000,
+    "columns": 1000,
+    "cells": 300000
+  },
+  "parameters": {
+    "exposure": {
+      "type": "number",
+      "synonyms": [
+        "текущая клиентская база",
+        "клиентская база",
+        "количество клиентов",
+        "кол-во клиентов",
+        "число клиентов",
+        "плановый прирост клиентской базы"
+      ]
+    },
+    "error_rate": {
+      "type": "number",
+      "synonyms": [
+        "доля ошибочных позиций",
+        "частота ошибок",
+        "доля ошибок"
+      ]
+    },
+    "incident_cost": {
+      "type": "number",
+      "synonyms": [
+        "издержек по одному инциденту",
+        "издержек (у.е.) по одному инциденту",
+        "стоимость инцидента",
+        "стоимость события"
+      ]
+    },
+    "operation_volume": {
+      "type": "number",
+      "synonyms": [
+        "количество операций",
+        "объем операций",
+        "объём операций",
+        "количество отчётностей",
+        "кол-во файлов",
+        "кол-во приведённых операций"
+      ]
+    },
+    "unit_time": {
+      "type": "number",
+      "synonyms": [
+        "время на распознавание",
+        "время на ручное заведение",
+        "время обработки"
+      ]
+    },
+    "hour_cost": {
+      "type": "number",
+      "synonyms": [
+        "стоимость ч/ч",
+        "стоимость одного часа сотрудника",
+        "стоимость часа"
+      ]
+    },
+    "coverage": {
+      "type": "number",
+      "synonyms": [
+        "коэффициент внедрения",
+        "охват автоматизации"
+      ]
+    },
+    "time_after": {
+      "type": "number",
+      "synonyms": [
+        "время после автоматизации",
+        "время после внедрения"
+      ]
+    },
+    "conversion": {
+      "type": "number",
+      "synonyms": [
+        "конверсия",
+        "% клиентов, привлечённых"
+      ]
+    },
+    "deal_income": {
+      "type": "number",
+      "synonyms": [
+        "доход на сделку",
+        "маржа на сделку",
+        "средний ор одного клиента"
+      ]
+    },
+    "error_rate_after": {
+      "type": "number",
+      "synonyms": [
+        "частота ошибок после",
+        "доля ошибок после"
+      ]
+    },
+    "income": {
+      "type": "number",
+      "synonyms": [
+        "доходы",
+        "доходная часть",
+        "расчётный доход от инициативы"
+      ]
+    },
+    "cost": {
+      "type": "number",
+      "synonyms": [
+        "расходы",
+        "бюджет инициативы",
+        "затраты"
+      ]
+    },
+    "effect": {
+      "type": "number",
+      "synonyms": [
+        "общая экономия в год",
+        "эффект от реализации проекта",
+        "оценка предотвращаемых издержек"
+      ]
+    },
+    "period": {
+      "type": "text",
+      "synonyms": [
+        "период",
+        "год расчёта"
+      ]
+    },
+    "unit": {
+      "type": "text",
+      "synonyms": [
+        "ед. изм.",
+        "единица измерения"
+      ]
+    },
+    "income_delta": {
+      "type": "number",
+      "synonyms": [
+        "дополнительный доход",
+        "прирост дохода"
+      ]
+    },
+    "expense_reduction": {
+      "type": "number",
+      "synonyms": [
+        "сокращение сопоставимых расходов",
+        "сокращение расходов"
+      ]
+    },
+    "incremental_cost": {
+      "type": "number",
+      "synonyms": [
+        "дополнительные расходы",
+        "дополнительные затраты"
+      ]
+    },
+    "effort_before": {
+      "type": "number",
+      "synonyms": [
+        "трудозатраты до",
+        "трудозатраты as is"
+      ]
+    },
+    "effort_after": {
+      "type": "number",
+      "synonyms": [
+        "трудозатраты после",
+        "трудозатраты to be"
+      ]
+    },
+    "conversion_delta": {
+      "type": "number",
+      "synonyms": [
+        "прирост конверсии за счёт ии",
+        "прирост конверсии вследствие ии"
+      ]
+    },
+    "deal_margin": {
+      "type": "number",
+      "synonyms": [
+        "маржа дополнительной сделки",
+        "маржа на дополнительную сделку"
+      ]
+    },
+    "loss_before": {
+      "type": "number",
+      "synonyms": [
+        "потери базового сценария",
+        "потери до внедрения"
+      ]
+    },
+    "loss_after": {
+      "type": "number",
+      "synonyms": [
+        "потери сценария с ии",
+        "потери после внедрения"
+      ]
+    },
+    "net_effect": {
+      "type": "number",
+      "synonyms": [
+        "чистый финансовый эффект",
+        "чистый экономический эффект",
+        "чистый эффект"
+      ]
+    }
+  },
+  "profiles": {
+    "labor": [
+      "operation_volume",
+      "unit_time",
+      "time_after",
+      "coverage",
+      "hour_cost",
+      "cost"
+    ],
+    "sales": [
+      "exposure",
+      "conversion",
+      "deal_income",
+      "period",
+      "cost"
+    ],
+    "losses": [
+      "exposure",
+      "error_rate",
+      "error_rate_after",
+      "incident_cost",
+      "cost"
+    ],
+    "common": [
+      "period",
+      "unit",
+      "income",
+      "cost",
+      "effect"
+    ]
+  }
+}

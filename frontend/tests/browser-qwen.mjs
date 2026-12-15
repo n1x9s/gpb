@@ -140,7 +140,7 @@ function verifyModel(rec){
    assert.match(ref.cell,area,'Evidence outside the selected area: '+ref.cell);
   }
  }
- const outcomes=f.checks.map(c=>c.outcome);
+ const outcomes=f.checks.filter(c=>c.severity!=='recommendation').map(c=>c.outcome);
  assert.equal(f.status,outcomes.includes('error')?'verification_error':outcomes.includes('missing')?'insufficient_data':'verified');
  assert(!f.amount,'Educational workbook uses synthetic units, not a confirmed RUB amount');
 }

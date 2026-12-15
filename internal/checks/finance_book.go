@@ -229,7 +229,7 @@ func FinanceBook(book Book, in PrecheckInput, public, packet json.RawMessage) (B
 			scoped.Sheets = append(scoped.Sheets, cell.Sheet)
 			used[cell.Sheet] = true
 		}
-		if strings.ContainsAny(cell.Formula, "![") {
+		if strings.ContainsAny(strings.ReplaceAll(cell.Formula, "#REF!", ""), "![") {
 			// Cross-sheet and external references can disclose names or cached
 			// values outside the selected calculation.
 			cell = Cell{Ref: cell.Ref, FormulaUnreadable: true}

@@ -150,6 +150,9 @@ func TestFinanceBookEducationalWorkbook(t *testing.T) {
 					t.Error(c.Number)
 				}
 			}
+			if tc.ranges[0] == "A2:B9" && populationConflict(got, projection.Estimates) == nil {
+				t.Error("expected a conflict between B9 and A3")
+			}
 			if tc.sheet == "OCR отчётность" {
 				for addr, want := range map[string]int64{"M16": 218616, "M24": -132392, "M33": 86224, "F4": -132392, "G4": 65, "H4": 52424} {
 					if n, ok := kopecks(got.Index()[Ref{tc.sheet, addr}].Number, 100); !ok || n != want {

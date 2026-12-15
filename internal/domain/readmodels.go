@@ -8,6 +8,7 @@ import (
 // RegistryCard represents one initiative in the registry, with the most recent
 // completed financial assessment and the state of the current run.
 type RegistryCard struct {
+	AutoReturned         bool            `json:"auto_returned"`
 	BoardStatus          string          `json:"board_status,omitempty"`
 	VersionNo            *int            `json:"version_no,omitempty"`
 	ID                   string          `json:"id"`

@@ -8,15 +8,10 @@ SELECT to_jsonb(c) || jsonb_build_object(
     'validation_source', CASE WHEN NOT ($4 OR c.created_by=$2 OR ($3 AND gpb_can_review($2,c.reviewer_id,c.department))) THEN NULL ELSE c.validation_source END,
     'novelty', CASE WHEN NOT ($4 OR c.created_by=$2 OR ($3 AND gpb_can_review($2,c.reviewer_id,c.department))) THEN NULL ELSE task.novelty END,
     'finance', CASE WHEN NOT ($4 OR c.created_by=$2 OR ($3 AND gpb_can_review($2,c.reviewer_id,c.department))) THEN NULL ELSE task.finance END,
-    'snapshot_current', CASE WHEN task.id IS NULL THEN NULL ELSE (
-        task.id = c.current_task_id AND task.version_id = c.current_version_id AND
-        coalesce(task.card->>'title','') = c.title AND
-        coalesce(task.card->>'description','') = c.description AND
-        coalesce(task.card->>'department','') = c.department AND
-        coalesce(task.card->>'stage','') = c.stage AND
-        coalesce(task.card->>'process','') = c.process AND
-        coalesce(task.card->>'expected_outcome','') = c.expected_outcome
-    ) END,
+    'snapshot_current', current_snapshot,
+    'auto_returned', coalesce(current_snapshot AND task.status='completed'
+        AND ($4 OR c.created_by=$2 OR ($3 AND gpb_can_review($2,c.reviewer_id,c.department)))
+        AND task.finance->'auto_returned'='true'::jsonb, false),
     'versions', CASE WHEN NOT ($4 OR c.created_by=$2 OR ($3 AND gpb_can_review($2,c.reviewer_id,c.department))) THEN '[]'::jsonb ELSE coalesce((
         SELECT jsonb_agg(
             jsonb_build_object(
@@ -31,4 +26,13 @@ SELECT to_jsonb(c) || jsonb_build_object(
 )
 FROM registry_cards c
 LEFT JOIN runs task ON task.id = c.current_task_id
+CROSS JOIN LATERAL (SELECT CASE WHEN task.id IS NULL THEN NULL ELSE (
+        task.id = c.current_task_id AND task.version_id = c.current_version_id AND
+        coalesce(task.card->>'title','') = c.title AND
+        coalesce(task.card->>'description','') = c.description AND
+        coalesce(task.card->>'department','') = c.department AND
+        coalesce(task.card->>'stage','') = c.stage AND
+        coalesce(task.card->>'process','') = c.process AND
+        coalesce(task.card->>'expected_outcome','') = c.expected_outcome
+    ) END AS current_snapshot) snapshot
 WHERE c.id = $1 AND ($4 OR c.created_by = $2 OR ($3 AND gpb_can_review($2,c.reviewer_id,c.department)) OR gpb_is_observer(c.id,$2))

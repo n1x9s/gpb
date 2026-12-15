@@ -1221,6 +1221,7 @@ components:
     Card:
       type: object
       properties:
+        auto_returned: {type: boolean, description: Автовозврат текущего расчёта на доработку.}
         can_review: {type: boolean, description: Право проверять карточку с учётом замещения.}
         observer_only: {type: boolean, description: Только чтение описания и обсуждения.}
         id:
@@ -1386,6 +1387,7 @@ components:
     Finding:
       type: object
       properties:
+        severity: {type: string, enum: [blocker, clarification, recommendation], description: Приоритет замечания определяет сервер.}
         finding_id:
           type: string
           format: uuid
@@ -1438,6 +1440,7 @@ components:
     Finance:
       type: object
       properties:
+        auto_returned: {type: boolean, description: Система вернула расчёт на доработку. Решение проверяющего для этого результата недоступно.}
         source:
           type: string
           enum: [llm, fixture]

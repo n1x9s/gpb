@@ -49,7 +49,7 @@ func TestMixedFlowReviewUsesDirectReferences(t *testing.T) {
 
 func TestRiskPopulationDisagreement(t *testing.T) {
 	b := Book{Cells: []Cell{
-		{Ref: Ref{"Риски", "A3"}, Number: "80240"},
+		{Ref: Ref{"Риски", "A3"}, Number: "80240.0"},
 		{Ref: Ref{"Риски", "B3"}, Value: "Текущая клиентская база"},
 		{Ref: Ref{"Риски", "C8"}, Formula: "$A$3*A2*A1"},
 		{Ref: Ref{"Риски", "D8"}, Value: "Проверка базы (68 тыс. условных клиентов)"},

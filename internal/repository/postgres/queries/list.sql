@@ -2,10 +2,12 @@
     SELECT * FROM registry WHERE ($13 = '' OR ($13 = 'author' AND created_by = $9) OR ($13 = 'reviewer' AND $10 AND gpb_can_review($9,reviewer_id,department)) OR ($13 = 'observer' AND gpb_is_observer(id,$9)))
 ), classified AS (
     SELECT v.*, CASE WHEN allowed THEN fv.version_no END AS version_no,
+      (allowed AND current_snapshot AND returned) AS auto_returned,
       CASE
         WHEN v.processing_status IS NULL THEN 'draft'
         WHEN NOT allowed THEN 'review'
         WHEN NOT current_snapshot THEN 'draft'
+        WHEN returned THEN 'clarification'
         WHEN decision='approved' THEN 'confirmed'
         WHEN decision='changes_requested' OR v.processing_status='waiting_clarification' THEN 'clarification'
         ELSE 'review'
@@ -19,6 +21,7 @@
     ) latest ON true
     CROSS JOIN LATERAL (
         SELECT ($8 OR v.created_by=$9 OR ($10 AND gpb_can_review($9,v.reviewer_id,v.department))) AS allowed,
+            (r.status='completed' AND r.finance->'auto_returned' IS NOT DISTINCT FROM 'true'::jsonb) AS returned,
             (r.version_id=v.current_version_id AND
              coalesce(r.card->>'title','')=v.title AND coalesce(r.card->>'description','')=v.description AND
              coalesce(r.card->>'department','')=v.department AND coalesce(r.card->>'stage','')=v.stage AND

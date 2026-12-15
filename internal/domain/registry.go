@@ -85,7 +85,10 @@ type File struct {
 	Size                                                 int
 }
 
-type RunState struct{ Owner, Initiative, Version, Step, Status, ErrorCode string }
+type RunState struct {
+	Owner, Initiative, Version, Step, Status, ErrorCode string
+	AutoReturned                                        bool
+}
 type Job struct {
 	ID, Initiative, Version, Step, Token string
 	Attempt                              int

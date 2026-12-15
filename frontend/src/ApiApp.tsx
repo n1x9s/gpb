@@ -21,7 +21,43 @@ function useIntent(){const ref=useRef<{signature:string;key:string}|null>(null);
 const EMPTY:CardInput={title:'',description:'',department:'',stage:'idea',process:'',expected_outcome:'',reviewer_id:''};
 const labels:Record<string,string>={queued:'В очереди',running:'В работе',waiting_clarification:'Ожидает уточнений',waiting_manual_review:'Ожидает ручной проверки',manual_reviewed:'Рассмотрена вручную',manual_review:'Ручная проверка',precheck:'Предварительная проверка',completed:'Обработка завершена',failed:'Технический сбой',publish:'Публикация файла',novelty:'Проверка новизны',finance:'Финансовая проверка',done:'Завершено',verified:'Проверено',insufficient_data:'Недостаточно данных',verification_error:'Ошибка проверки',new:'Новая',similar:'Возможное сходство',approved:'Одобрено',changes_requested:'Запрошены изменения',idea:'Идея',pilot:'Пилот',implemented:'Внедрена'};
 const label=(s:string|null|undefined)=>s?(labels[s]??s):'Нет данных';
-function FinanceView({finance}:{finance:Finance|null|undefined}){if(!finance)return <p>Финансовое заключение отсутствует.</p>;return <div><p>Финансовая проверка: <strong>{label(finance.status)}</strong>{finance.source?` · источник: ${finance.source}`:''}</p>{finance.label&&<p>{finance.label}</p>}{finance.amount&&<p>Итог: <strong>{money(finance.amount.kopecks)}</strong> · {finance.amount.period} · {finance.amount.kind}</p>}{finance.checks?.map((check,i)=><div className="notice" key={check.finding_id||i}><strong>{check.rule}: {check.outcome}</strong><p>{check.explanation}</p>{check.evidence?.map((v,j)=><small key={j}>{v.sheet}: {v.cell}　</small>)}{check.next_action&&<p>{check.next_action}</p>}</div>)}</div>}
+const groups = [
+ ['blocker','Блокирующие ошибки'],
+ ['clarification','Нужно уточнить'],
+ ['recommendation','Рекомендации'],
+ ['passed','Без замечаний'],
+] as const;
+const ruleLabels:Record<string,string> = {
+ baseline:'База сравнения', attribution:'Вклад ИИ', net_costs:'Затраты', period_units:'Период и единицы',
+ realization:'Денежный эффект', arithmetic:'Арифметика', double_count:'Двойной учёт', uncertainty:'Допущения и риски',
+ monitoring:'Мониторинг', formula_trace:'Источники формулы', excel_error:'Ошибка Excel', net_reconciliation:'Сверка итога',
+};
+function FinanceView({finance}:{finance:Finance|null|undefined}){
+ if(!finance)return <p>Финансовое заключение отсутствует.</p>;
+ const checks=finance.checks??[];
+ return <div className="finance-review">
+   <p>Финансовая проверка: <strong>{label(finance.status)}</strong>{finance.source?` · источник: ${finance.source}`:''}</p>
+   {finance.label&&<p>{finance.label}</p>}
+   {finance.auto_returned&&<p className="return-notice">Расчёт автоматически возвращён автору на доработку.</p>}
+   {finance.amount&&<p>Итог: <strong>{money(finance.amount.kopecks)}</strong> · {finance.amount.period} · {finance.amount.kind}</p>}
+   {groups.map(([level,title])=>{
+     const items=checks.filter(check=>{
+       if(check.outcome==='ok'||check.outcome==='na')return level==='passed';
+       return (check.severity??'clarification')===level;
+     });
+     if(!items.length)return null;
+     return <div key={level} data-severity={level} className="finding-group">
+       <h3>{title} · {items.length}</h3>
+       {items.map((check,i)=><div className="finding" key={check.finding_id||i}>
+         <strong>{ruleLabels[check.rule]??check.rule}</strong> <small>{check.rule}: {check.outcome}</small>
+         <p>{check.explanation}</p>
+         {check.evidence?.map((v,j)=><small key={j}>{v.sheet}: {v.cell}　</small>)}
+         {check.next_action&&<p className="finding-action">{check.next_action}</p>}
+       </div>)}
+     </div>
+   })}
+ </div>
+}
 function CardFields({client,value,onChange,children}:{children?:React.ReactNode;client:ApiClient;value:CardInput;onChange:(v:CardInput)=>void}){const [directions,setDirections]=useState<Array<{name:string;active:boolean}>>([]);useEffect(()=>{let active=true;client.request<{items:Array<{name:string;active:boolean}>}>('/api/v1/directions').then(v=>{if(active&&Array.isArray(v.items))setDirections(v.items)}).catch(()=>{});return()=>{active=false}},[client]);const field=(key:keyof CardInput)=>(e:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>)=>onChange({...value,[key]:e.target.value});return <>
   <label htmlFor="api-title">Название инициативы *</label><input id="api-title" required maxLength={250} value={value.title} onChange={field('title')}/>
 <label htmlFor="api-department">Направление *</label><input id="api-department" list="api-direction-options" required maxLength={160} value={value.department} onChange={field('department')}/><datalist id="api-direction-options">{directions.filter(d=>d.active).map(d=><option key={d.name} value={d.name}/>)}</datalist>
@@ -116,12 +152,12 @@ function Registry({client,user,go,initialParticipation}:{client:ApiClient;user:U
  <p className="sr-only">Найдено: {data.total}</p>
  <div className="board" aria-label="Доска инициатив">
  {columns.map(([key,title,status])=>{
-   const items=data.items.filter(item=>(item.board_status??(item.processing_status==='waiting_clarification'?'clarification':item.processing_status?'review':'draft'))===key);
+   const items=data.items.filter(item=>(item.auto_returned?'clarification':item.board_status??(item.processing_status==='waiting_clarification'?'clarification':item.processing_status?'review':'draft'))===key);
    return <section className="column" key={key} data-column={key}>
     <div className="column-title"><strong>{title}</strong><span>{items.length}</span></div>
     {items.length?items.map(item=><a className="tile" key={item.id} href={'/initiatives/'+item.id} onClick={e=>{e.preventDefault();go('/initiatives/'+item.id)}}>
      <small>{item.external_id||item.id.split('-')[0]}</small><b>{item.title}</b><small>{item.department}</small>
-     <small>{key==='review'&&['waiting_manual_review','failed'].includes(item.processing_status??'')?label(item.processing_status):status}{item.version_no?' · v'+item.version_no:''}</small>
+     <small className={item.auto_returned?'return-status':undefined}>{item.auto_returned?'На доработке · автоматический возврат':key==='review'&&['waiting_manual_review','failed'].includes(item.processing_status??'')?label(item.processing_status):status}{item.version_no?' · v'+item.version_no:''}</small>
     </a>):<p>Нет инициатив</p>}
    </section>
  })}
@@ -195,6 +231,8 @@ function Detail({client,user,id,go,initialFile}:{initialFile:File|null;client:Ap
  const visibleTask=task?.task_id===currentTask?task:null; const manualReview=visibleTask?.processing_status==='waiting_manual_review'&&visibleTask.step==='manual_review';const currentOk=!!visibleTask&&!taskError&&!error&&card.snapshot_current!==false&&visibleTask.task_id===card.current_task_id&&visibleTask.version_id===card.current_version_id&&(visibleTask.processing_status==='completed'||manualReview)&&precheckReadyFor===visibleTask.task_id; const noveltyOnly=visibleTask?.processing_status==='completed'&&visibleTask.block_reason==='similar_initiatives'&&!visibleTask.finance;
  const startEdit=()=>{setEdit({title:card.title,description:card.description,department:card.department,stage:card.stage,process:card.process||'',expected_outcome:card.expected_outcome||'',reviewer_id:card.reviewer_id||''});setEditRevision(card.revision);setEditError(null)};
  const currentFile=hist?.find(v=>v.version_id===card.current_version_id);
+ const autoReturned=card.snapshot_current!==false&&(card.auto_returned===true||
+   (visibleTask?.task_id===card.current_task_id&&visibleTask?.version_id===card.current_version_id&&visibleTask?.finance?.auto_returned===true));
  const savedDecision=card.snapshot_current===true?currentFile?.reviews.find(r=>r.run_id===card.current_task_id)?.decision:null;
  const currentVersion=findVersionLabel(card.current_version_id,card.versions);
  const role=user.id===card.created_by?'Автор':user.id===card.reviewer_id?'Валидатор':canReview?'Валидатор · заместитель':user.role==='admin'?'Администратор':'Просмотр';
@@ -206,7 +244,7 @@ function Detail({client,user,id,go,initialFile}:{initialFile:File|null;client:Ap
   <div>
    <p>{card.external_id||card.id.split('-')[0]}</p>
    <h1>{card.title}</h1>
-   <p><span className="badge">{savedDecision==='approved'?'Подтверждено':savedDecision==='changes_requested'?'Ожидает уточнения':card.processing_status?label(card.processing_status):'Черновик'}</span>　Ваша роль: {role}　{currentVersion}</p>
+   <p><span className={autoReturned?"badge return-status":"badge"}>{autoReturned?"На доработке":savedDecision==='approved'?'Подтверждено':savedDecision==='changes_requested'?'Ожидает уточнения':card.processing_status?label(card.processing_status):'Черновик'}</span>　Ваша роль: {role}　{currentVersion}</p>
   </div>
   <div className="initiative-actions">
    {card.current_version_id&&<button onClick={()=>void download(card.current_version_id!,currentFile?.filename||'Расчёт.xlsx')}>Скачать расчёт</button>}
@@ -221,6 +259,7 @@ function Detail({client,user,id,go,initialFile}:{initialFile:File|null;client:Ap
  {description}
  {canWrite&&!edit&&<button onClick={startEdit}>Редактировать карточку</button>}{edit&&<form onSubmit={async e=>{e.preventDefault();if(!edit.title.trim()||!edit.description.trim()||!edit.department.trim()){setEditError({text:'Заполните обязательные поля.'});return}const payload={...edit,expected_revision:editRevision};setBusy('edit');setEditError(null);try{await client.json(`/api/v1/initiatives/${encodeURIComponent(id)}`,'PATCH',payload,editIntent.key(JSON.stringify(payload)));editIntent.done();setEdit(null);await refresh()}catch(e){setEditError(explanation(e));if(e instanceof ApiError&&e.status===409)await refresh()}finally{setBusy('')}}}><h2>Редактирование</h2><CardFields client={client} value={edit} onChange={setEdit}/><ReviewerField client={client} value={edit} onChange={setEdit} authorId={card.created_by} locked={!!card.reviewer_id}/><p>Редактируется ревизия {editRevision}.</p><Alert error={editError}/>{editError?.status===409&&<button type="button" onClick={()=>{setEditRevision(card.revision);setEditError(null)}}>Использовать текущую ревизию {card.revision} с моими полями</button>}<div className="form-actions"><button className="primary" disabled={!!busy}>Сохранить</button> <button type="button" onClick={()=>setEdit(null)}>Отмена</button></div></form>}</section>
  <section className="rule"><h2>Расчёт и проверка</h2>
+ {autoReturned&&<p role="status" className="return-notice">{canWrite?"Скачайте расчёт, исправьте блокирующие ошибки и загрузите новую версию Excel.":"Автору нужно исправить блокирующие ошибки и загрузить новую версию Excel."}</p>}
  {currentFile&&<p className="initiative-text">{currentFile.filename}</p>}
  <p>Текущая: {currentVersion}</p>{canWrite&&<>{file&&file===initialFile&&<p className="notice">Выбран файл {file.name}. Он ещё не отправлен. <button onClick={()=>setFile(null)}>Убрать файл</button></p>}
  <label htmlFor="api-file">{file===initialFile&&file?'Выбрать другой Excel':'Выбрать Excel'}</label><input id="api-file" type="file" accept=".xlsx" onChange={e=>{setFile(e.target.files?.[0]??null);setBase(card.current_version_id);uploadIntent.done();setUploadError(null)}}/><p className="muted">Поддерживается только XLSX. Файл будет отправлен только после нажатия кнопки. {file?`Основа выбранного файла: ${base?findVersionLabel(base,card.versions):'первая версия'}.`:'Основа будет зафиксирована при выборе файла.'}</p><button className="primary" disabled={!file||!!busy} onClick={async()=>{if(!file)return;if(!file.name.toLowerCase().endsWith('.xlsx')){setUploadError({text:'Поддерживается только XLSX; форматы XLS и XLSM не поддерживаются.'});return}setBusy('upload');setUploadError(null);try{const sig=JSON.stringify([id,file.name,file.size,file.lastModified,base]);const accepted=await client.upload(id,file,base,uploadIntent.key(sig));uploadIntent.done();setFile(null);const input=document.getElementById('api-file') as HTMLInputElement|null;if(input)input.value='';setInfo('Файл принят в очередь. Номер версии появится после публикации.');setSyncWarning('');setPendingUpload({task_id:accepted.task_id,version_id:accepted.version_id,baseTask:card.current_task_id,baseVersion:card.current_version_id});setTask(null);await refresh();setPollReload(n=>n+1);setHistReload(n=>n+1)}catch(e){setUploadError(explanation(e));if(e instanceof ApiError&&e.status===409)await refresh()}finally{setBusy('')}}}>Отправить файл на проверку</button><Alert error={uploadError}/>{info&&<p role="status">{info}</p>}</>}
@@ -255,7 +294,7 @@ function Detail({client,user,id,go,initialFile}:{initialFile:File|null;client:Ap
  </aside>
  </div>
  <div className="decision initiative-decision">
-  <section><h2>{manualReview?'Ручное рассмотрение':noveltyOnly?'Решение по новизне / похожести':'Решение проверяющего'}</h2>{manualReview&&<p className="notice">Проверка ИИ и финансовое заключение не выполнялись. Решение относится только к ручному рассмотрению предоставленных данных.</p>}{noveltyOnly&&<p className="notice">Финансовая проверка не выполнялась. Решение относится только к результату проверки новизны и похожести; это не подтверждение финансового эффекта.</p>}{card.snapshot_current===false&&<p className="notice">Карточка изменилась после запуска. Для решения запустите проверку актуальной версии.</p>}{visibleTask?.processing_status==='manual_reviewed'?<p>Решение сохранено.</p>:!canReview?<p>Действие доступно назначенному валидатору; автор не может проверять свою инициативу.</p>:!currentOk?<p>Для решения необходимы актуальная версия и готовый результат предварительной проверки; дождитесь завершения проверки или передачи на ручное рассмотрение.</p>:<form onSubmit={e=>{e.preventDefault();if(!visibleTask)return;if(decision==='changes_requested'&&!comment.trim()){setActionError({text:'Укажите причину возврата.',scope:'review'});return}const body={version_id:visibleTask.version_id,task_id:visibleTask.task_id,expected_revision:card.revision,decision,comment,...(manualReview?{review_mode:'manual_without_ai'}:{})};void mutate('review',()=>client.json(`/api/v1/initiatives/${encodeURIComponent(id)}/reviews`,'POST',body,reviewIntent.key(JSON.stringify(body))),()=>{reviewIntent.done();setComment('')})}}><label>Решение <select value={decision} onChange={e=>setDecision(e.target.value as typeof decision)}><option value="approved">{manualReview?'Одобрить после ручного рассмотрения':noveltyOnly?'Одобрить результат проверки новизны':'Одобрить'}</option><option value="changes_requested">Запросить изменения</option></select></label><label>Комментарий <textarea value={comment} onChange={e=>setComment(e.target.value)}/></label><button className="primary" disabled={!!busy}>Сохранить решение</button><Alert error={actionError?.scope==='review'?actionError:null}/></form>}</section>
+  <section><h2>{manualReview?'Ручное рассмотрение':noveltyOnly?'Решение по новизне / похожести':'Решение проверяющего'}</h2>{manualReview&&<p className="notice">Проверка ИИ и финансовое заключение не выполнялись. Решение относится только к ручному рассмотрению предоставленных данных.</p>}{noveltyOnly&&<p className="notice">Финансовая проверка не выполнялась. Решение относится только к результату проверки новизны и похожести; это не подтверждение финансового эффекта.</p>}{card.snapshot_current===false&&<p className="notice">Карточка изменилась после запуска. Для решения запустите проверку актуальной версии.</p>}{autoReturned?<p>Решение недоступно до проверки исправленного расчёта.</p>:visibleTask?.processing_status==='manual_reviewed'?<p>Решение сохранено.</p>:!canReview?<p>Действие доступно назначенному валидатору; автор не может проверять свою инициативу.</p>:!currentOk?<p>Для решения необходимы актуальная версия и готовый результат предварительной проверки; дождитесь завершения проверки или передачи на ручное рассмотрение.</p>:<form onSubmit={e=>{e.preventDefault();if(!visibleTask||autoReturned)return;if(decision==='changes_requested'&&!comment.trim()){setActionError({text:'Укажите причину возврата.',scope:'review'});return}const body={version_id:visibleTask.version_id,task_id:visibleTask.task_id,expected_revision:card.revision,decision,comment,...(manualReview?{review_mode:'manual_without_ai'}:{})};void mutate('review',()=>client.json(`/api/v1/initiatives/${encodeURIComponent(id)}/reviews`,'POST',body,reviewIntent.key(JSON.stringify(body))),()=>{reviewIntent.done();setComment('')})}}><label>Решение <select value={decision} onChange={e=>setDecision(e.target.value as typeof decision)}><option value="approved">{manualReview?'Одобрить после ручного рассмотрения':noveltyOnly?'Одобрить результат проверки новизны':'Одобрить'}</option><option value="changes_requested">Запросить изменения</option></select></label><label>Комментарий <textarea value={comment} onChange={e=>setComment(e.target.value)}/></label><button className="primary" disabled={!!busy}>Сохранить решение</button><Alert error={actionError?.scope==='review'?actionError:null}/></form>}</section>
 
  </div>
  </>

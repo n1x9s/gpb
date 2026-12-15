@@ -2,7 +2,8 @@
     SELECT r.*, p.payload AS plan, a.imported, a.estimates,
            -- A workbook supplies either native Excel rows or a model amount.
            -- Never fall back to a prior run's model total for an approved source.
-           CASE WHEN p.id IS NULL AND a.imported->0 IS NULL AND a.estimates->0 IS NULL
+           CASE WHEN model.finance->'auto_returned' IS DISTINCT FROM 'true'::jsonb
+                     AND p.id IS NULL AND a.imported->0 IS NULL AND a.estimates->0 IS NULL
                      AND model.precheck->'imported'->0 IS NULL AND model.precheck->'estimates'->0 IS NULL
                      AND model.precheck->'conditional_units' IS DISTINCT FROM 'true'::jsonb
                 THEN r.amount END AS model_amount

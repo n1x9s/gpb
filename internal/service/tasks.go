@@ -196,6 +196,9 @@ func (s Tasks) Review(ctx context.Context, r domain.Request, id string, in domai
 		if (in.ReviewMode == "manual_without_ai" && precheckStatus != "ready_for_ai") || (in.ReviewMode == "ai" && precheckStatus != "" && precheckStatus != "ready_for_ai") {
 			return empty, domain.NewError(domain.Conflict, "precheck_not_ready", "Предварительная проверка ещё не разрешает следующий этап.")
 		}
+		if state.AutoReturned {
+			return empty, domain.NewError(domain.Conflict, "auto_returned", "Расчёт автоматически возвращён на доработку. Загрузите исправленную версию и дождитесь новой проверки.")
+		}
 		// Recheck at the write boundary in case an active delegation just expired.
 		a, err = tx.Access(ctx, id, r.User)
 		if err != nil {

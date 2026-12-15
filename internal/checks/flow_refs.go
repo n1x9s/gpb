@@ -2,6 +2,7 @@ package checks
 
 import (
 	"fmt"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -100,8 +101,16 @@ func populationConflict(book Book, estimates []domain.Estimate) *Finding {
 			if !strings.Contains(strings.ToLower(label.Value), "клиентская база") {
 				continue
 			}
-			actual, err := strconv.ParseInt(index[ref].Number, 10, 64)
-			if err != nil || actual < 0 || (actual >= stated*1000-500 && actual <= stated*1000+500) {
+			raw := index[ref].Number
+			if len(raw) > 64 {
+				continue
+			}
+			n, ok := new(big.Rat).SetString(raw)
+			if !ok || !n.IsInt() || !n.Num().IsInt64() {
+				continue
+			}
+			actual := n.Num().Int64()
+			if actual < 0 || (actual >= stated*1000-500 && actual <= stated*1000+500) {
 				continue
 			}
 			return &Finding{Rule: "arithmetic", Outcome: "error", Explanation: fmt.Sprintf("В %s указано %d тыс. клиентов. Формула %s использует %s (%d клиентов). Расходятся исходные данные.", note.Cell, stated, total.Cell, addr, actual), Evidence: []Ref{note.Ref, total.Ref, ref, label.Ref}, Action: "Уточните численность клиентской базы и приведите к одному значению описание и расчёт."}

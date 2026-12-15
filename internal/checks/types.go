@@ -2,7 +2,7 @@ package checks
 
 import "encoding/json"
 
-const MethodVersion = "alliance-2025/registry-3"
+const MethodVersion = "alliance-2025/registry-4"
 
 type Problem struct {
 	Code      string `json:"code"`
@@ -51,6 +51,7 @@ type Comparison struct {
 	Reason  string `json:"reason"`
 }
 type Finding struct {
+	Severity    string `json:"severity,omitempty"`
 	ID          string `json:"finding_id,omitempty"`
 	Pages       string `json:"pdf_pages,omitempty"`
 	Rule        string `json:"rule"`
@@ -70,6 +71,7 @@ type Amount struct {
 	Kopecks int64 `json:"kopecks"`
 }
 type Finance struct {
+	AutoReturned   bool            `json:"auto_returned,omitempty"`
 	Source         string          `json:"source"`
 	Reconciliation *Reconciliation `json:"reconciliation,omitempty"`
 	Status         string          `json:"status"`

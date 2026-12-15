@@ -142,6 +142,12 @@ func (m Model) Finance(ctx context.Context, card domain.Card, book Book) (Financ
 				}
 			}
 			report, err = Assess(card, book, append(answer.Checks, *issue), answer.Amount, answer.Components...)
+			// Only the locally produced conflict is authoritative, never a
+			// model verdict with the same rule name or a supplied severity.
+			if err == nil {
+				report.Checks[len(answer.Checks)].Severity = "blocker"
+				report.AutoReturned = true
+			}
 		}
 	}
 	report.Source = m.Source()
@@ -221,13 +227,31 @@ func Assess(card domain.Card, book Book, findings []Finding, source *AmountSourc
 	if issue != nil {
 		res.Checks = append(res.Checks, *issue)
 	}
-	for _, finding := range res.Checks {
+	for i := range res.Checks {
+		finding := &res.Checks[i]
+		finding.Severity = "" // discard any provider-supplied classification
+		if finding.Outcome != "error" && finding.Outcome != "missing" {
+			continue
+		}
+		finding.Severity = "clarification"
+		if finding.Rule == "uncertainty" && finding.Outcome == "missing" && (card.Stage == "idea" || card.Stage == "pilot") {
+			finding.Severity = "recommendation"
+			continue
+		}
+		// Require an explicit error in the original Excel result too.
+		// Recalculation alone can fail on valid, unsupported expressions.
+		if finding.Rule == "excel_error" {
+			c := index[finding.Evidence[0]]
+			if c.Formula != "" && c.Number == "" && c.Value == c.Fault && (c.Fault == "#REF!" && strings.Contains(c.Formula, "#REF!") || c.Fault == "#DIV/0!" && canRecalculate(c.Formula)) {
+				finding.Severity = "blocker"
+				res.AutoReturned = true
+			}
+		}
 		if finding.Outcome == "error" {
 			res.Status = "verification_error"
 			res.Label = "Ошибка верификации"
-			break
 		}
-		if finding.Outcome == "missing" {
+		if finding.Outcome == "missing" && res.Status == "verified" {
 			res.Status = "insufficient_data"
 			res.Label = "Не хватает данных"
 		}

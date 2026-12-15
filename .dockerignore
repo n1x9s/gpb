@@ -7,3 +7,6 @@ bin
 docs
 seed
 *.pdf
+frontend/node_modules
+frontend/dist
+frontend/*.tsbuildinfo

@@ -49,6 +49,7 @@ type Tx interface {
 	SavePrecheckContext(ctx context.Context, run string, context []byte, previousTask string) (string, error)
 	SavePrecheckResult(ctx context.Context, run string, public, aiInput []byte) error
 	WaitClarification(ctx context.Context, run string) error
+	RunInitiative(ctx context.Context, run string) (string, error)
 	LockRun(ctx context.Context, run string) (domain.RunState, error)
 	ResetRun(ctx context.Context, run string) error
 	Completed(ctx context.Context, run string) (bool, error)

@@ -25,6 +25,12 @@ func (q *transaction) LockRun(ctx context.Context, run string) (domain.RunState,
 	return s, translate(err)
 }
 
+func (q *transaction) RunInitiative(ctx context.Context, run string) (string, error) {
+	var id string
+	err := q.tx.QueryRow(ctx, "SELECT initiative_id::text FROM runs WHERE id=$1", run).Scan(&id)
+	return id, translate(err)
+}
+
 func (q *transaction) ResetRun(ctx context.Context, run string) error {
 	_, err := q.tx.Exec(ctx, `UPDATE runs SET status='queued',attempt=0,available_at=now(),finished_at=NULL,error_code=NULL,error_message=NULL,
  precheck=CASE WHEN step='precheck' THEN NULL ELSE precheck END,

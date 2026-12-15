@@ -196,7 +196,7 @@ func TestAssignedManualReviewWithoutModel(t *testing.T) {
 	h.json(409, "POST", "/initiatives/"+id+"/reviews", "rev", "", wrong)
 	h.json(201, "POST", "/initiatives/"+id+"/reviews", "rev", "", in)
 	task = h.json(200, "GET", "/tasks/"+run, "rev", "", nil)
-	if task["processing_status"] != "manual_reviewed" || task["finance"] != nil || task["novelty"] != nil {
+	if task["processing_status"] != "manual_reviewed" || task["finance"] != nil || task["novelty"] != nil || task["finished_at"] == nil {
 		t.Fatal(task)
 	}
 	history := h.json(200, "GET", "/initiatives/"+id+"/history", "ann", "", nil)
@@ -208,6 +208,40 @@ func TestAssignedManualReviewWithoutModel(t *testing.T) {
 	owned := h.json(201, "POST", "/initiatives", "rev", "", cardInput)
 	self := object{"version_id": up["version_id"], "task_id": run, "expected_revision": 0, "decision": "approved", "review_mode": "manual_without_ai"}
 	h.json(403, "POST", "/initiatives/"+owned["id"].(string)+"/reviews", "rev", "", self)
+}
+
+func TestRerunRetryRequiresOwnerOrAssignedReviewer(t *testing.T) {
+	h := newIntegration(t)
+	id := h.create("Контроль повтора")
+	up := h.upload(202, id, "verified.xlsx", "")
+	if worked, err := h.worker.Next(context.Background()); !worked || err != nil {
+		t.Fatalf("publish: %v %v", worked, err)
+	}
+	card := h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	run, version := up["task_id"].(string), up["version_id"].(string)
+	if _, err := h.DB.Exec(context.Background(), "UPDATE runs SET status='failed',error_code='llm_not_configured' WHERE id=$1", run); err != nil {
+		t.Fatal(err)
+	}
+	runURL := "/file-versions/" + version + "/tasks"
+	h.json(403, "POST", runURL, "rev2", "", object{"expected_revision": card["revision"]})
+	h.json(403, "POST", "/tasks/"+run+"/retry", "rev2", "", nil)
+	unchanged := h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	if unchanged["current_task_id"] != run {
+		t.Fatal("unauthorized run replaced current task", unchanged)
+	}
+	if got := h.json(200, "GET", "/tasks/"+run, "ann", "", nil); got["processing_status"] != "failed" {
+		t.Fatal("unauthorized retry changed status", got)
+	}
+	h.json(202, "POST", "/tasks/"+run+"/retry", "ann", "", nil)
+	if _, err := h.DB.Exec(context.Background(), "UPDATE runs SET status='failed',error_code='llm_not_configured' WHERE id=$1", run); err != nil {
+		t.Fatal(err)
+	}
+	h.json(202, "POST", "/tasks/"+run+"/retry", "rev", "", nil)
+	next := h.json(202, "POST", runURL, "rev", "", object{"expected_revision": card["revision"]})
+	if next["task_id"] == run {
+		t.Fatal("rerun did not create a new task", next)
+	}
+	h.json(409, "POST", "/tasks/"+run+"/retry", "ann", "", nil)
 }
 
 func (h *integration) request(want int, method, path, user, key, contentType string, body []byte) object {

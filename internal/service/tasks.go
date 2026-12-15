@@ -24,7 +24,7 @@ func (s Tasks) Rerun(ctx context.Context, r domain.Request, version string, in R
 		if err != nil {
 			return empty, err
 		}
-		if !r.User.CanReadFile(c.Owner) {
+		if !r.User.CanRun(c.Owner, c.ReviewerID) {
 			return empty, domain.ErrForbidden
 		}
 		if c.Version != version || (in.Revision != nil && *in.Revision != c.Revision) {
@@ -72,12 +72,23 @@ func (s Tasks) Logs(ctx context.Context, u domain.User, id string) ([]domain.Aud
 func (s Tasks) Retry(ctx context.Context, r domain.Request, run string) (domain.Accepted, error) {
 	var empty domain.Accepted
 	return command(ctx, s.Repo, r, run, func(tx postgres.Tx) (domain.Accepted, error) {
+		initiativeID, err := tx.RunInitiative(ctx, run)
+		if err != nil {
+			return empty, err
+		}
+		card, err := tx.LockCard(ctx, initiativeID)
+		if err != nil {
+			return empty, err
+		}
+		if !r.User.CanRun(card.Owner, card.ReviewerID) {
+			return empty, domain.ErrForbidden
+		}
 		state, err := tx.LockRun(ctx, run)
 		if err != nil {
 			return empty, err
 		}
-		if !r.User.CanReadFile(state.Owner) {
-			return empty, domain.ErrForbidden
+		if card.Run != run || card.Version != state.Version {
+			return empty, domain.NewError(domain.Conflict, "retry_stale", "Повтор доступен только для текущей версии и задачи.")
 		}
 		if state.Status != "failed" || state.ErrorCode == "base_version_conflict" {
 			return empty, domain.NewError(domain.Conflict, "retry_unavailable", "Повтор доступен после технического сбоя. При конфликте версий загрузите объединённый файл.")

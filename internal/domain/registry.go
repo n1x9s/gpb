@@ -28,6 +28,9 @@ func (u User) CanReadFile(owner string) bool { return u.ID == owner || u.CanRevi
 
 func (u User) CanWrite(owner string) bool { return u.ID == owner || u.Role == Admin }
 func (u User) CanReview() bool            { return u.Role == Reviewer || u.Role == Admin }
+func (u User) CanRun(owner, reviewer string) bool {
+	return u.CanWrite(owner) || (reviewer != "" && u.ID == reviewer && u.CanReview())
+}
 
 type Initiative struct {
 	Card

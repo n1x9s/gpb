@@ -47,3 +47,17 @@ it('switches quarterly charts and cost components while retaining cumulative mod
   expect(panel.querySelectorAll('.bar-group')).toHaveLength(2);
   expect(within(screen.getByRole('table')).getByText('6,00 ₽')).toBeTruthy();
 });
+
+it('separates workbook units and rubles even when initiative and period coincide',async()=>{
+  const base={id:'a',title:'Проект А',period:'T',income:1000,expense:40,income_source:'Файл!A1',expense_source:'Файл!B1'};
+  const panel=await openPanel({imported:[
+    {...base,conditional_units:true},{...base,conditional_units:false},
+  ]});
+  const metrics=within(panel.querySelector<HTMLElement>('.metrics')!);
+  expect(metrics.getByText('9,60 у.е.')).toBeTruthy();
+  expect(within(screen.getByRole('table')).getByText('10,00 у.е.')).toBeTruthy();
+  expect(panel.querySelectorAll('.bar-group')).toHaveLength(1);
+  fireEvent.change(screen.getByRole('combobox',{name:'Инициатива'}),{target:{value:'1'}});
+  expect(metrics.getByText('9,60 ₽')).toBeTruthy();
+  expect(screen.getAllByRole('article')[0].textContent).not.toContain('₽');
+});

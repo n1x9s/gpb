@@ -61,11 +61,12 @@ type Estimate struct {
 }
 
 type ImportedAmounts struct {
-	Period        string `json:"period"`
-	Income        int64  `json:"income"`
-	Expense       int64  `json:"expense"`
-	IncomeSource  string `json:"income_source"`
-	ExpenseSource string `json:"expense_source"`
+	ConditionalUnits bool   `json:"conditional_units"`
+	Period           string `json:"period"`
+	Income           int64  `json:"income"`
+	Expense          int64  `json:"expense"`
+	IncomeSource     string `json:"income_source"`
+	ExpenseSource    string `json:"expense_source"`
 }
 type PlanRevision struct {
 	Plan

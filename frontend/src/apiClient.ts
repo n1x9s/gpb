@@ -10,7 +10,7 @@ export type Novelty = {status:string;source?:string;matches?:Array<{initiative_i
 export type Task = {task_id:string;version_id:string;initiative_id:string;processing_status:'queued'|'running'|'waiting_clarification'|'waiting_manual_review'|'manual_reviewed'|'completed'|'failed';step:string;attempt:number;result_id?:string|null;finance?:Finance|null;novelty?:Novelty|null;error_code?:string|null;error_message?:string|null;block_reason?:string|null};
 export type Message = {id:string;initiative_id:string;version_id:string;version_no:number|null;author_id:string;text:string;created_at:string};
 export type HistoryVersion = {version_id:string;version_no:number|null;filename:string;publication_status:string;tasks:Array<{task_id:string;status:string;step:string;attempt?:number|null;finance?:Finance|null;novelty?:Novelty|null;error_code?:string|null;block_reason?:string|null}>;reviews:Array<{id:string;run_id?:string;decision:string;comment:string;reviewer_id:string;review_mode?:string}>};
-export type ImportedMoney = {period:string;income:number;expense:number;income_source:string;expense_source:string;id?:string;title?:string;department?:string};
+export type ImportedMoney = {conditional_units?:boolean;period:string;income:number;expense:number;income_source:string;expense_source:string;id?:string;title?:string;department?:string};
 export type FinancialAggregate = {effect_year:number;launch_year:number;quarter:number;quarter_complete:boolean;team:string;department:string;income:number;payroll:number;infrastructure:number;equipment:number;hiring:number;initiatives:number};
 export type Estimate = {
   kind: 'resource' | 'potential_income' | 'risk_limit';
@@ -66,4 +66,4 @@ export class ApiClient {
   result(id:string){return this.request<Task>('/api/v1/tasks/'+encodeURIComponent(id)+'/result')}
   download(id:string){return this.request<Blob>('/api/v1/file-versions/'+encodeURIComponent(id)+'/download',{},undefined,true)}
 }
-export function money(value:number|string):string { try {if(typeof value==='number'&&!Number.isSafeInteger(value))return 'Сумма недоступна: потеря точности';const n=BigInt(value);const neg=n<0n;const abs=neg?-n:n;return `${neg?'−':''}${(abs/100n).toLocaleString('ru-RU')},${String(abs%100n).padStart(2,'0')} ₽`;} catch {return 'Сумма недоступна';} }
+export function money(value:number|string,conditional=false):string { try {if(typeof value==='number'&&!Number.isSafeInteger(value))return 'Сумма недоступна: потеря точности';const n=BigInt(value);const neg=n<0n;const abs=neg?-n:n;return `${neg?'−':''}${(abs/100n).toLocaleString('ru-RU')},${String(abs%100n).padStart(2,'0')} ${conditional?'у.е.':'₽'}`;} catch {return 'Сумма недоступна';} }

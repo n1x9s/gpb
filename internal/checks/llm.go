@@ -36,6 +36,9 @@ func (m Model) Source() string {
 	return "llm"
 }
 func (m Model) Ask(ctx context.Context, instruction string, input any, output any) error {
+	return m.ask(ctx, instruction, input, output, nil)
+}
+func (m Model) ask(ctx context.Context, instruction string, input any, output any, format map[string]any) error {
 	if m.BaseURL == "" || m.Model == "" {
 		return Invalid("llm_not_configured", "Для автоматической проверки задайте LLM_BASE_URL и LLM_MODEL и повторите этот шаг.")
 	}
@@ -49,7 +52,15 @@ func (m Model) Ask(ctx context.Context, instruction string, input any, output an
 		return err
 	}
 	messages := []map[string]string{{"role": "system", "content": instruction}, {"role": "user", "content": string(user)}}
-	payload, err := json.Marshal(map[string]any{"model": m.Model, "messages": messages, "response_format": map[string]string{"type": "json_object"}})
+	params := map[string]any{"model": m.Model, "messages": messages, "response_format": map[string]string{"type": "json_object"}}
+	if m.ollamaQwen() {
+		if format != nil {
+			params["response_format"] = format
+		}
+		params["reasoning_effort"] = "none"
+		params["temperature"] = 0
+	}
+	payload, err := json.Marshal(params)
 	if err != nil {
 		return err
 	}
@@ -63,7 +74,11 @@ func (m Model) Ask(ctx context.Context, instruction string, input any, output an
 	}
 	client := m.HTTP
 	if client == nil {
-		client = &http.Client{Timeout: 90 * time.Second}
+		timeout := 90 * time.Second
+		if m.ollamaQwen() {
+			timeout = 4 * time.Minute
+		}
+		client = &http.Client{Timeout: timeout}
 	}
 	resp, err := client.Do(req)
 	if err != nil {

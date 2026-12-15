@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Реестр финансовых эффектов ИИ-проектов
   version: 1.0.0
-  description: Обычный участник видит свои инициативы и назначенные ему проверки. Manager и admin имеют общий обзор. Назначение исполнителем не даёт прав чтения. Денежные агрегаты представлены в копейках. Все даты возвращаются с часовым поясом.
+  description: Обычный участник видит свои инициативы и назначенные ему проверки. Manager и admin имеют общий обзор. Назначение исполнителем не даёт прав чтения. Рублёвые агрегаты представлены в копейках. Условные единицы книги учитываются отдельно. Все даты возвращаются с часовым поясом.
 servers:
 - url: /api/v1
 security:
@@ -929,7 +929,7 @@ paths:
                     items: {$ref: '#/components/schemas/Estimate'}
                   imported:
                     type: array
-                    description: Суммы текущей задачи, извлечённые из файла или подтверждённые в уточнениях, в копейках.
+                    description: Суммы актуальной задачи после одобрения. До решения доступен предварительный просмотр в ручном режиме.
                     items: {$ref: '#/components/schemas/ImportedAmounts'}
                   plan:
                     type: object
@@ -1646,8 +1646,11 @@ components:
       required: [period, income, expense, income_source, expense_source]
       properties:
         period: {type: string, description: Период ровно в формулировке источника.}
-        income: {type: integer, format: int64, description: Доход в копейках.}
-        expense: {type: integer, format: int64, minimum: 0, description: Расход в копейках положительным числом.}
+        conditional_units:
+          type: boolean
+          description: При true значения выражены в сотых долях условной единицы книги. При false значения выражены в копейках. В ответе предварительной проверки признак задан на уровне всей книги.
+        income: {type: integer, format: int64, description: Доход в сотых долях единицы.}
+        expense: {type: integer, format: int64, minimum: 0, description: Неотрицательный расход в сотых долях единицы.}
         income_source: {type: string}
         expense_source: {type: string}
     PrecheckRequest:
@@ -1669,10 +1672,10 @@ components:
             money_unit:
               type: string
               enum: [RUB]
-              description: Подтверждение рублёвых сумм без масштаба при отсутствии единиц в книге.
+              description: Подтверждение номинального масштаба. В учебной книге с признаком conditional_units сохраняются условные единицы.
             money_answers:
               type: object
-              description: Недостающие денежные значения в рублях и их источники. Для известного периода ключ содержит его после двоеточия (например expense:T+1).
+              description: Недостающие денежные значения в единицах книги и их источники. Для известного периода ключ содержит его после двоеточия (например expense:T+1).
               additionalProperties: {$ref: '#/components/schemas/MoneyAnswer'}
               properties:
                 income: {$ref: '#/components/schemas/MoneyAnswer'}
@@ -1736,6 +1739,9 @@ components:
           items:
             type: object
             additionalProperties: true
+        conditional_units:
+          type: boolean
+          description: Признак условных единиц для всех строк imported из книги.
         draft_selection:
           type: object
           additionalProperties: true
@@ -1750,7 +1756,7 @@ components:
           items: {$ref: '#/components/schemas/Estimate'}
         imported:
           type: array
-          description: Структурированные суммы в копейках по периодам и источникам.
+          description: Суммы по периодам и источникам в сотых долях единицы книги.
           items: {$ref: '#/components/schemas/ImportedAmounts'}
         discovery:
           type: object
@@ -1869,7 +1875,7 @@ components:
       properties:
         estimates:
           type: array
-          description: Только одобренные актуальные записи; периоды не суммируются. При фильтрах года, квартала или команды записи без таких меток исключены.
+          description: Актуальные записи по последнему одобрению ручной или финансовой модельной проверки. Периоды показаны отдельно. Условные единицы исключены из рублёвых итогов. Фильтры годов, квартала или команды исключают записи без квартального плана.
           items:
             allOf:
             - {$ref: '#/components/schemas/Estimate'}
@@ -1881,7 +1887,7 @@ components:
                 department: {type: string}
         imported:
           type: array
-          description: Только одобренные актуальные записи; периоды не суммируются. При фильтрах года, квартала или команды записи без таких меток исключены.
+          description: Актуальные записи по последнему одобрению ручной или финансовой модельной проверки. Периоды показаны отдельно. Условные единицы исключены из рублёвых итогов. Фильтры годов, квартала или команды исключают записи без квартального плана.
           items:
             allOf:
             - {$ref: '#/components/schemas/ImportedAmounts'}

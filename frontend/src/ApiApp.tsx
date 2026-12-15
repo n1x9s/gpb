@@ -351,16 +351,16 @@ function AnalyticsPage({client}:{client:ApiClient}) {
 }
 
 type PlotAmounts={income:bigint|null;costs:bigint|null};
-function formatAmount(value:bigint|null){return value===null?'Недоступно':money(value.toString())}
-function FinancialSummary({income,costs}:PlotAmounts){
+function formatAmount(value:bigint|null,conditional=false){return value===null?'Недоступно':money(value.toString(),conditional)}
+function FinancialSummary({income,costs,conditional=false}:PlotAmounts&{conditional?:boolean}){
   return <div className="metrics">
-    <div><span>Доход</span><strong>{formatAmount(income)}</strong></div>
-    <div><span>Затраты</span><strong>{formatAmount(costs)}</strong></div>
-    <div><span>Чистый эффект</span><strong>{formatAmount(income===null||costs===null?null:income-costs)}</strong></div>
+    <div><span>Доход</span><strong>{formatAmount(income,conditional)}</strong></div>
+    <div><span>Затраты</span><strong>{formatAmount(costs,conditional)}</strong></div>
+    <div><span>Чистый эффект</span><strong>{formatAmount(income===null||costs===null?null:income-costs,conditional)}</strong></div>
   </div>;
 }
 
-function AmountPlot({bars,caption}:{bars:(PlotAmounts&{key:string})[];caption:string}){
+function AmountPlot({bars,caption,conditional=false}:{conditional?:boolean;bars:(PlotAmounts&{key:string})[];caption:string}){
   const maximum=bars.reduce((max,b)=>[b.income,b.costs].reduce<bigint>((m,n)=>n!==null&&n>m?n:m,max),0n);
   const height=(n:bigint|null)=>maximum&&n!==null&&n>0n?Math.max(1,Number(n*180n/maximum)):0;
   // Do not display a negative amount as a zero-height positive bar.
@@ -376,7 +376,7 @@ function AmountPlot({bars,caption}:{bars:(PlotAmounts&{key:string})[];caption:st
       <p><span style={{color:'#155eef'}}>■</span> Доход　<span style={{color:'#91a9cc'}}>■</span> Затраты</p>
     </>}
     <table><caption>{caption}</caption><thead><tr><th>Период</th><th>Доход</th><th>Затраты</th></tr></thead><tbody>
-      {bars.map((b,i)=><tr key={i}><th scope="row">{b.key}</th><td>{formatAmount(b.income)}</td><td>{formatAmount(b.costs)}</td></tr>)}
+      {bars.map((b,i)=><tr key={i}><th scope="row">{b.key}</th><td>{formatAmount(b.income,conditional)}</td><td>{formatAmount(b.costs,conditional)}</td></tr>)}
     </tbody></table>
   </>;
 }
@@ -430,7 +430,7 @@ function FinancialAnalytics({rows,quarterFilter,department}:{rows:FinancialAggre
 function WorkbookAnalytics({rows}:{rows:NonNullable<Analytics['imported']>}){
   const groups=new Map<string,typeof rows>();
   rows.forEach((row,index)=>{
-    const key=row.id||'row-'+index;
+    const key=JSON.stringify([row.id??index,!!row.conditional_units]);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key)!.push(row);
   });
@@ -438,6 +438,7 @@ function WorkbookAnalytics({rows}:{rows:NonNullable<Analytics['imported']>}){
   const [selected,setSelected]=useState(0);
   const [period,setPeriod]=useState(0);
   const current=series[selected]??series[0];
+  const conditional=current[0].conditional_units;
   const bars=current.map(row=>({
     key:row.period||'Период не указан',
     income:Number.isSafeInteger(row.income)?BigInt(row.income):null,
@@ -448,15 +449,15 @@ function WorkbookAnalytics({rows}:{rows:NonNullable<Analytics['imported']>}){
     <p className="muted">Показатели одной инициативы за выбранный период. Годовые значения, кварталы и итоги показаны по отдельности.</p>
     <div className="api-filters">
       <label style={{maxWidth:'100%',minWidth:0}}>Инициатива <select value={selected} onChange={e=>{setSelected(Number(e.target.value));setPeriod(0)}}>
-        {series.map(([row],i)=><option key={i} value={i}>{row.title||'Расчёт '+(i+1)}{row.department?' · '+row.department:''}</option>)}
+        {series.map(([row],i)=><option key={i} value={i}>{row.title||'Расчёт '+(i+1)}{row.department?' · '+row.department:''}{row.conditional_units?' · у.е.':''}</option>)}
       </select></label>
       <label>Период показателей <select value={period} onChange={e=>setPeriod(Number(e.target.value))}>
         {bars.map((b,i)=><option key={i} value={i}>{b.key}</option>)}
       </select></label>
     </div>
-    <FinancialSummary income={bars[period].income} costs={bars[period].costs}/>
+    <FinancialSummary conditional={conditional} income={bars[period].income} costs={bars[period].costs}/>
     <h3>Финансовый эффект по периодам</h3>
-    <AmountPlot bars={bars} caption="Доход и затраты выбранной инициативы по данным Excel"/>
+    <AmountPlot conditional={conditional} bars={bars} caption={conditional?'Доход и затраты в условных единицах Excel':'Доход и затраты выбранной инициативы по данным Excel'}/>
     <ImportedBreakdown items={rows} heading="Все показатели из Excel и источники"/>
   </section>;
 }

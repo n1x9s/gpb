@@ -67,8 +67,8 @@ async function check(area,missing=false,scenario=1){
  await button(author,'Подтвердить расчёт').click();
  const submit=button(author,'Сохранить уточнения и повторить проверку');
  if(missing){
-   await author.getByLabel('Расход, ₽',{exact:true}).fill('12,34');
-   assert.equal(await author.getByLabel('Доход, ₽',{exact:true}).count(),0);
+   await author.getByLabel('Расход, у.е.',{exact:true}).fill('12,34');
+   assert.equal(await author.getByLabel('Доход, у.е.',{exact:true}).count(),0);
    await author.getByLabel('Источник: расход',{exact:true}).fill('Пример уточнения инициатора');
    await submit.click();
  }
@@ -121,12 +121,21 @@ async function check(area,missing=false,scenario=1){
  await rows.first().waitFor();
  assert.equal(await rows.count(),area==='full'?8:1);
  const display=(await rows.allTextContents()).join(' ').replace(/\s/g,'');
- assert.match(display,/2186,16/);
+ assert.match(display,/2186,16у\.е\./);
+ assert.ok(!display.includes('₽'));
  assert.match(display,missing?/12,34/:/1323,92/);
  assert.match(display,missing?/2173,82/:/862,24/);
  assert.match(display,area==='full'?/!M16/:/!E4/);
  const [csv]=await Promise.all([author.waitForEvent('download'),button(author,'Скачать CSV').click()]);
  const exported=await readFile(await csv.path(),'utf8');
+ const excelLines=exported.split('\n').filter(line=>line.includes(title)&&line.startsWith('"Импорт из файла'));
+ assert.equal(excelLines.length,area==='full'?24:3);
+ for(const line of excelLines) {
+   const cols=line.split(';');
+   assert.equal(cols[6],'""');
+   assert.notEqual(cols[12],'""');
+   assert.equal(cols[13],'"у.е."');
+ }
  assert.ok(exported.includes(title)&&exported.includes(missing?'Пример уточнения инициатора':area==='full'?'!M24':'!F4'));
  console.log('PASS review without retyping, reload, analytics, source and CSV',area);
 }

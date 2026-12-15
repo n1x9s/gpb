@@ -19,7 +19,18 @@ export function analyticsCsv(data: Analytics): string {
     ...data.counts.map(row => ['Количество инициатив', row.status, row.department, row.stage, '', row.initiatives, '']),
     ...data.effects.map(row => ['Результаты модельной проверки • Денежный эффект', row.status, row.department, row.kind, row.period, row.initiatives, money(row.total_kopecks)]),
     ...data.monthly.map(row => ['Инициативы по месяцам создания', '', '', '', row.month, row.initiatives, '']),
-    ...(data.imported??[]).flatMap(row => ([['Доход',importedAmount(row.income,true),row.income_source],['Расход',importedAmount(row.expense),row.expense_source],['Эффект',importedEffect(row.income,row.expense),'Доход − расход']] as Array<[string,string,string]>).map(([name,value,source])=>['Импорт из файла • '+name,'',row.department??'','',row.period,1,value,'','','',row.title??'',source])),
+    ...(data.imported??[]).flatMap(row => {
+      const conditional=row.conditional_units;
+      const amounts=[
+        ['Доход',importedAmount(row.income,true,conditional),row.income_source],
+        ['Расход',importedAmount(row.expense,false,conditional),row.expense_source],
+        ['Эффект',importedEffect(row.income,row.expense,conditional),'Доход − расход'],
+      ];
+      return amounts.map(([name,value,source])=>[
+        'Импорт из файла • '+name,'',row.department??'','',row.period,1,conditional?'':value,'','','',row.title??'',source,
+        conditional?value.replace(/ у\.е\.$/,''):'',conditional?'у.е.':'₽',conditional?'Условные единицы книги':'',
+      ]);
+    }),
     ...(data.estimates??[]).map(row => [
       'Оценка • '+estimateKinds[row.kind], '', row.department??'', row.label, row.period, '', '', '', '', '',
       row.title??'', row.source, estimateAmount(row), row.unit, row.warning,

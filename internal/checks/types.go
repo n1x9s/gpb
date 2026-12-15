@@ -1,6 +1,8 @@
 package checks
 
-const MethodVersion = "alliance-2025/registry-1"
+import "encoding/json"
+
+const MethodVersion = "alliance-2025/registry-2"
 
 type Problem struct {
 	Code      string `json:"code"`
@@ -24,9 +26,10 @@ type Cell struct {
 	FormulaUnreadable bool   `json:"formula_unreadable,omitempty"`
 }
 type Book struct {
-	SHA256 string   `json:"sha256,omitempty"`
-	Sheets []string `json:"sheets"`
-	Cells  []Cell   `json:"cells"`
+	PrecheckContext json.RawMessage `json:"precheck_context,omitempty"`
+	SHA256          string          `json:"sha256,omitempty"`
+	Sheets          []string        `json:"sheets"`
+	Cells           []Cell          `json:"cells"`
 }
 
 type Match struct {

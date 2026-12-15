@@ -58,13 +58,13 @@ func (s *Store) FinancialPlan(ctx context.Context, id string, u domain.User) (do
 	var v domain.PlanView
 	err := s.pool.QueryRow(ctx, `
  SELECT jsonb_build_object(
- 'can_edit',a.id IS NOT NULL AND i.created_by<>$2 AND $3 AND gpb_can_review($2,i.reviewer_id,i.department) AND r.precheck->'imported'->0 IS NULL AND r.precheck->'estimates'->0 IS NULL,
- 'plan',CASE WHEN r.precheck->'imported'->0 IS NULL AND r.precheck->'estimates'->0 IS NULL THEN p.payload END,
- 'estimates',CASE WHEN jsonb_typeof(r.precheck->'estimates')='array' THEN r.precheck->'estimates' ELSE '[]'::jsonb END,
- 'imported',CASE WHEN jsonb_typeof(r.precheck->'imported')='array' THEN r.precheck->'imported' ELSE '[]'::jsonb END,
+ 'can_edit',coalesce(a.status='manual_reviewed',false) AND i.created_by<>$2 AND $3 AND gpb_can_review($2,i.reviewer_id,i.department) AND a.imported->0 IS NULL AND a.estimates->0 IS NULL,
+ 'plan',p.payload,
+ 'estimates',CASE WHEN jsonb_typeof(a.estimates)='array' THEN a.estimates ELSE '[]'::jsonb END,
+ 'imported',CASE WHEN jsonb_typeof(a.imported)='array' THEN a.imported ELSE '[]'::jsonb END,
  'history',coalesce((SELECT jsonb_agg(f.payload || jsonb_build_object('actor',f.actor,'revision',f.revision,'version_no',v.version_no) ORDER BY f.revision DESC)
  FROM financial_plans f JOIN runs r ON r.id=f.run_id JOIN file_versions v ON v.id=r.version_id WHERE r.initiative_id=i.id),'[]'::jsonb))
- FROM initiatives i LEFT JOIN runs r ON r.id=i.current_task_id LEFT JOIN approved_manual_runs a ON a.id=i.id LEFT JOIN current_financial_plans p ON p.id=i.id
+ FROM initiatives i LEFT JOIN workbook_financial_rows a ON a.id=i.id LEFT JOIN current_financial_plans p ON p.id=i.id
  WHERE i.id=$1 AND ($4 OR i.created_by=$2 OR ($3 AND gpb_can_review($2,i.reviewer_id,i.department)))`, id, u.ID, u.CanReview(), u.CanViewAll()).Scan(&v)
 	return v, translate(err)
 }

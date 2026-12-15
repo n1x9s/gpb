@@ -65,7 +65,11 @@ func (p *Pipeline) Execute(ctx context.Context, j domain.Job) (StepResult, error
 		}
 		result.Novelty = &n
 	case "finance":
-		c, b, err := p.Repo.FinanceInput(ctx, j.ID)
+		load := p.Repo.FinanceInput
+		if p.Precheck == nil {
+			load = p.Repo.FinanceInputWithoutPrecheck
+		}
+		c, b, err := load(ctx, j.ID)
 		if err != nil {
 			return result, err
 		}

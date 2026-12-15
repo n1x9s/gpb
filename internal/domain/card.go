@@ -14,6 +14,7 @@ type Card struct {
 	Process         string `json:"process,omitempty"`
 	ExpectedOutcome string `json:"expected_outcome,omitempty"`
 	ReviewerID      string `json:"reviewer_id,omitempty"`
+	ExecutorID      string `json:"executor_id,omitempty"`
 }
 
 func (c *Card) Validate() error {

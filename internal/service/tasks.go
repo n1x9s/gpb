@@ -87,11 +87,22 @@ func (s Tasks) Retry(ctx context.Context, r domain.Request, run string) (domain.
 		if err != nil {
 			return empty, err
 		}
-		if card.Run != run || card.Version != state.Version {
-			return empty, domain.NewError(domain.Conflict, "retry_stale", "Повтор доступен только для текущей версии и задачи.")
-		}
 		if state.Status != "failed" || state.ErrorCode == "base_version_conflict" {
 			return empty, domain.NewError(domain.Conflict, "retry_unavailable", "Повтор доступен после технического сбоя. При конфликте версий загрузите объединённый файл.")
+		}
+		if state.Step == "publish" {
+			if !r.User.CanWrite(card.Owner) {
+				return empty, domain.ErrForbidden
+			}
+			safe, err := tx.PendingPublishRetrySafe(ctx, state.Version, card.Version)
+			if err != nil {
+				return empty, err
+			}
+			if !safe {
+				return empty, domain.NewError(domain.Conflict, "retry_stale", "Черновик устарел после новой загрузки или смены версии.")
+			}
+		} else if card.Run != run || card.Version != state.Version {
+			return empty, domain.NewError(domain.Conflict, "retry_stale", "Повтор доступен только для текущей версии и задачи.")
 		}
 		if err = tx.ResetRun(ctx, run); err != nil {
 			return empty, err

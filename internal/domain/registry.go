@@ -42,6 +42,7 @@ type EditCard struct {
 	Title, Description, Department, Stage, Process *string
 	ExpectedOutcome                                *string `json:"expected_outcome"`
 	ReviewerID                                     *string `json:"reviewer_id"`
+	ExecutorID                                     *string `json:"executor_id"`
 	Revision                                       *int64  `json:"expected_revision"`
 }
 

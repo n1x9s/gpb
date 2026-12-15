@@ -84,6 +84,24 @@ paths:
                       $ref: '#/components/schemas/User'
         default:
           $ref: '#/components/responses/Error'
+  /users:
+    get:
+      summary: Пользователи, доступные для назначения исполнителем
+      description: Назначение не предоставляет дополнительных прав.
+      responses:
+        '200':
+          description: Логины и роли учётных записей.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+        default:
+          $ref: '#/components/responses/Error'
   /initiatives:
     post:
       summary: Создать инициативу
@@ -324,6 +342,60 @@ paths:
                 $ref: '#/components/schemas/Accepted'
         default:
           $ref: '#/components/responses/Error'
+  /initiatives/{id}/messages:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    get:
+      summary: Обсуждение инициативы с привязкой к версии
+      description: Доступно пользователям с доступом к карточке; последние сообщения возвращаются первыми.
+      parameters:
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: Сообщения
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Message'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Добавить сообщение в обсуждение
+      description: Автор и время назначаются сервером, version_id должен совпадать с текущей версией; пустая строка допустима до загрузки файла.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema: {type: string, maxLength: 160}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                version_id: {type: string, description: Текущая версия или пустая строка}
+                text: {type: string, minLength: 1, maxLength: 4000}
+      responses:
+        '201':
+          description: Созданное сообщение
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Message'}
+        default: {$ref: '#/components/responses/Error'}
   /initiatives/{id}/history:
     get:
       summary: Версии, запуски, заключения и решения
@@ -724,6 +796,17 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    Message:
+      type: object
+      required: [id, initiative_id, version_id, version_no, author_id, text, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        initiative_id: {type: string, format: uuid}
+        version_id: {type: string, description: Пустая строка до загрузки файла}
+        version_no: {type: integer, nullable: true}
+        author_id: {type: string}
+        text: {type: string}
+        created_at: {type: string, format: date-time}
     Error:
       type: object
       properties:
@@ -774,6 +857,9 @@ components:
         reviewer_id:
           type: string
           description: Логин назначенного валидатора; пустая строка означает, что он не выбран.
+        executor_id:
+          type: string
+          description: Логин исполнителя; назначение не меняет права.
       required:
       - title
       - description
@@ -803,6 +889,9 @@ components:
         reviewer_id:
           type: string
           description: Логин валидатора; пустая строка снимает назначение.
+        executor_id:
+          type: string
+          description: Логин исполнителя; пустая строка снимает назначение.
         expected_revision:
           type: integer
       required:
@@ -835,6 +924,8 @@ components:
         created_by:
           type: string
         reviewer_id:
+          type: string
+        executor_id:
           type: string
         source:
           type: string

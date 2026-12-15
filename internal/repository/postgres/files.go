@@ -25,6 +25,18 @@ func (q *transaction) VersionSHA(ctx context.Context, version string) (string, e
 	return sha, translate(err)
 }
 
+// The caller holds the initiative lock, serializing the check against uploads
+// and activation. Equal timestamps conservatively count as a replacement.
+func (q *transaction) PendingPublishRetrySafe(ctx context.Context, version, currentVersion string) (bool, error) {
+	var safe bool
+	err := q.tx.QueryRow(ctx, `SELECT v.version_no IS NULL AND v.publication_status='pending'
+ AND coalesce(v.base_version_id::text,'')=$2 AND NOT EXISTS (
+ SELECT 1 FROM file_versions newer WHERE newer.initiative_id=v.initiative_id
+ AND newer.id<>v.id AND newer.created_at>=v.created_at)
+ FROM file_versions v WHERE v.id=$1`, version, currentVersion).Scan(&safe)
+	return safe, translate(err)
+}
+
 func (q *transaction) InsertVersion(ctx context.Context, f domain.File, base string, book checks.Book, data []byte) error {
 	_, err := q.tx.Exec(ctx, `INSERT INTO file_versions(id,initiative_id,base_version_id,filename,size_bytes,sha256,uploaded_by,storage_key,workbook)
  VALUES($1,$2,NULLIF($3,'')::uuid,$4,$5,$6,$7,$8,$9)`, f.ID, f.Initiative, base, f.Filename, len(data), f.Hash, f.Owner, f.Key, book)

@@ -35,7 +35,15 @@ func (s Initiatives) Create(ctx context.Context, r domain.Request, c domain.Card
 		if err != nil {
 			return empty, err
 		}
-		return domain.EditResult{ID: id}, audit(ctx, tx, r, id, "", "", "initiative_created", "Карточка инициативы создана.", nil)
+		if err = audit(ctx, tx, r, id, "", "", "initiative_created", "Карточка инициативы создана.", nil); err != nil {
+			return empty, err
+		}
+		if c.ExecutorID != "" {
+			if err = audit(ctx, tx, r, id, "", "", "executor_assigned", "Назначен исполнитель инициативы.", map[string]string{"previous_executor_id": "", "executor_id": c.ExecutorID}); err != nil {
+				return empty, err
+			}
+		}
+		return domain.EditResult{ID: id}, nil
 	})
 }
 
@@ -55,6 +63,7 @@ func (s Initiatives) Edit(ctx context.Context, r domain.Request, id string, in d
 		if c.Revision != *in.Revision {
 			return empty, domain.ErrRevision
 		}
+		previousExecutor := c.ExecutorID
 		for _, p := range []struct{ dst, src *string }{{&c.Title, in.Title}, {&c.Description, in.Description}, {&c.Department, in.Department}, {&c.Stage, in.Stage}, {&c.Process, in.Process}, {&c.ExpectedOutcome, in.ExpectedOutcome}} {
 			if p.src != nil {
 				*p.dst = *p.src
@@ -66,13 +75,24 @@ func (s Initiatives) Edit(ctx context.Context, r domain.Request, id string, in d
 			}
 			c.ReviewerID = *in.ReviewerID
 		}
+		if in.ExecutorID != nil {
+			c.ExecutorID = *in.ExecutorID
+		}
 		if err = c.Validate(); err != nil {
 			return empty, domain.NewError(domain.Unprocessable, "invalid_card", err.Error())
 		}
 		if err = tx.UpdateCard(ctx, c.Card); err != nil {
 			return empty, err
 		}
-		return domain.EditResult{ID: c.ID, Revision: c.Revision + 1}, audit(ctx, tx, r, c.ID, "", "", "initiative_updated", "Обновлены поля карточки.", nil)
+		if err = audit(ctx, tx, r, c.ID, "", "", "initiative_updated", "Обновлены поля карточки.", nil); err != nil {
+			return empty, err
+		}
+		if previousExecutor != c.ExecutorID {
+			if err = audit(ctx, tx, r, c.ID, "", "", "executor_assigned", "Изменён исполнитель инициативы.", map[string]string{"previous_executor_id": previousExecutor, "executor_id": c.ExecutorID}); err != nil {
+				return empty, err
+			}
+		}
+		return domain.EditResult{ID: c.ID, Revision: c.Revision + 1}, nil
 	})
 }
 

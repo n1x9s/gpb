@@ -149,7 +149,59 @@ func (h *integration) mock(w http.ResponseWriter, r *http.Request) {
 
 type object = map[string]any
 
+func TestExecutorAssignmentIsStoredAuditedAndGrantsNoRights(t *testing.T) {
+	h := newIntegration(t)
+	users := h.json(200, "GET", "/users", "ann", "", nil)
+	if len(users["items"].([]any)) != 4 {
+		t.Fatal(users)
+	}
+	input := object{"title": "Исполнитель", "description": "Обработка данных", "department": "Операции", "stage": "pilot", "executor_id": "missing-user"}
+	h.json(422, "POST", "/initiatives", "ann", "", input)
+	input["executor_id"] = "other"
+	id := h.json(201, "POST", "/initiatives", "ann", "", input)["id"].(string)
+	card := h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	if card["executor_id"] != "other" {
+		t.Fatal(card)
+	}
+	list := h.json(200, "GET", "/initiatives", "ann", "", nil)
+	if list["items"].([]any)[0].(object)["executor_id"] != "other" {
+		t.Fatal(list)
+	}
+	h.json(403, "PATCH", "/initiatives/"+id, "other", "", object{"expected_revision": card["revision"], "title": "Чужая правка"})
+	h.json(422, "PATCH", "/initiatives/"+id, "ann", "", object{"expected_revision": card["revision"], "executor_id": "missing-user"})
+	h.json(200, "PATCH", "/initiatives/"+id, "ann", "", object{"expected_revision": card["revision"], "executor_id": "rev"})
+	card = h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	if card["executor_id"] != "rev" {
+		t.Fatal(card)
+	}
+	rows, err := h.DB.Query(context.Background(), `SELECT details->>'previous_executor_id',details->>'executor_id' FROM audit_events WHERE initiative_id=$1 AND event='executor_assigned' ORDER BY id`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got [][2]string
+	for rows.Next() {
+		var a, b string
+		if err := rows.Scan(&a, &b); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, [2]string{a, b})
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != [2]string{"", "other"} || got[1] != [2]string{"other", "rev"} {
+		t.Fatal(got)
+	}
+}
+
 type readyPrecheck struct{}
+
+type failedArchive struct{ storage.Archive }
+
+func (failedArchive) Publish(string, string, []byte) error {
+	return checks.Invalid("archive_unavailable", "Тестовый сбой архива.")
+}
 
 func (readyPrecheck) Run(_ context.Context, in checks.PrecheckInput) (checks.PrecheckResult, error) {
 	public, _ := json.Marshal(map[string]any{"status": "ready_for_ai", "task_id": in.TaskID, "initiative_id": in.InitiativeID, "version_id": in.VersionID, "context_version": in.ContextVersion, "source_sha256": in.SourceSHA256, "questions": []any{}, "draft_selection": map[string]any{}, "rules_version": "test"})
@@ -242,6 +294,56 @@ func TestRerunRetryRequiresOwnerOrAssignedReviewer(t *testing.T) {
 		t.Fatal("rerun did not create a new task", next)
 	}
 	h.json(409, "POST", "/tasks/"+run+"/retry", "ann", "", nil)
+}
+
+func TestPublishRetrySafeAndReplacementRace(t *testing.T) {
+	h := newIntegration(t)
+	ctx := context.Background()
+	archive := h.pipeline.Archive
+	failPublish := func(id string) object {
+		up := h.upload(202, id, "verified.xlsx", "")
+		h.pipeline.Archive = failedArchive{archive}
+		if worked, err := h.worker.Next(ctx); !worked || err != nil {
+			t.Fatalf("publish failure: %v %v", worked, err)
+		}
+		got := h.json(200, "GET", "/tasks/"+up["task_id"].(string), "ann", "", nil)
+		if got["processing_status"] != "failed" || got["step"] != "publish" {
+			t.Fatal(got)
+		}
+		h.pipeline.Archive = archive
+		return up
+	}
+	id := h.create("Восстановление публикации")
+	up := failPublish(id)
+	run := up["task_id"].(string)
+	h.json(403, "POST", "/tasks/"+run+"/retry", "rev", "", nil)
+	h.json(202, "POST", "/tasks/"+run+"/retry", "ann", "", nil)
+	if worked, err := h.worker.Next(ctx); !worked || err != nil {
+		t.Fatalf("retried publish: %v %v", worked, err)
+	}
+	if card := h.json(200, "GET", "/initiatives/"+id, "ann", "", nil); card["current_version_id"] != up["version_id"] {
+		t.Fatal(card)
+	}
+	// Consume the queued novelty and finance steps so the next claim is the intended upload.
+	h.finish(run)
+	tracedID := h.create("Гонка публикации")
+	old := failPublish(tracedID)
+	oldRun := old["task_id"].(string)
+	h.json(202, "POST", "/tasks/"+oldRun+"/retry", "ann", "", nil)
+	newer := h.upload(202, tracedID, "missing.xlsx", "")
+	if worked, err := h.worker.Next(ctx); !worked || err != nil {
+		t.Fatalf("stale retried publish: %v %v", worked, err)
+	}
+	if got := h.json(200, "GET", "/tasks/"+oldRun, "ann", "", nil); got["processing_status"] != "failed" || got["error_code"] != "retry_stale" {
+		t.Fatal(got)
+	}
+	h.json(409, "POST", "/tasks/"+oldRun+"/retry", "ann", "", nil)
+	if worked, err := h.worker.Next(ctx); !worked || err != nil {
+		t.Fatalf("new publish: %v %v", worked, err)
+	}
+	if card := h.json(200, "GET", "/initiatives/"+tracedID, "ann", "", nil); card["current_version_id"] != newer["version_id"] {
+		t.Fatal(card)
+	}
 }
 
 func (h *integration) request(want int, method, path, user, key, contentType string, body []byte) object {

@@ -18,6 +18,7 @@ type RegistryCard struct {
 	ExpectedOutcome      string          `json:"expected_outcome"`
 	CreatedBy            string          `json:"created_by"`
 	ReviewerID           string          `json:"reviewer_id"`
+	ExecutorID           string          `json:"executor_id"`
 	Source               string          `json:"source"`
 	Revision             int64           `json:"revision"`
 	CurrentVersionID     *string         `json:"current_version_id"`

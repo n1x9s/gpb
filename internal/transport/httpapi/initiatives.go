@@ -18,6 +18,9 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, u domain.User) e
 	if err := s.validateReviewer(card.ReviewerID); err != nil {
 		return err
 	}
+	if err := s.validateExecutor(card.ExecutorID); err != nil {
+		return err
+	}
 	result, err := s.initiatives.Create(r.Context(), request(r, u, http.StatusCreated), card)
 	return reply(w, http.StatusCreated, result, err)
 }
@@ -29,6 +32,11 @@ func (s *Server) edit(w http.ResponseWriter, r *http.Request, u domain.User) err
 	}
 	if changes.ReviewerID != nil {
 		if err := s.validateReviewer(*changes.ReviewerID); err != nil {
+			return err
+		}
+	}
+	if changes.ExecutorID != nil {
+		if err := s.validateExecutor(*changes.ExecutorID); err != nil {
 			return err
 		}
 	}

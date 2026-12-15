@@ -36,12 +36,15 @@ type Tx interface {
 	SeedCard(ctx context.Context, externalID string, card domain.Card) error
 	LockCard(ctx context.Context, id string) (domain.Initiative, error)
 	UpdateCard(ctx context.Context, card domain.Card) error
+	InsertMessage(ctx context.Context, initiative, version, actor, text string) (domain.Message, error)
 	SetCurrentRun(ctx context.Context, initiative, run string) error
 
 	VersionBelongs(ctx context.Context, version, initiative string) (bool, error)
 	InsertVersion(ctx context.Context, file domain.File, base string, book checks.Book, data []byte) error
 	VersionInitiative(ctx context.Context, version string) (string, error)
 	VersionSHA(ctx context.Context, version string) (string, error)
+	PendingPublishRetrySafe(ctx context.Context, version, currentVersion string) (bool, error)
+	IsPublishRetry(ctx context.Context, run string) (bool, error)
 	PublishVersion(ctx context.Context, version string) (string, error)
 	ActivateVersion(ctx context.Context, job domain.Job) error
 

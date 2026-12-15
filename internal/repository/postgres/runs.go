@@ -32,11 +32,17 @@ func (q *transaction) RunInitiative(ctx context.Context, run string) (string, er
 }
 
 func (q *transaction) ResetRun(ctx context.Context, run string) error {
-	_, err := q.tx.Exec(ctx, `UPDATE runs SET status='queued',attempt=0,available_at=now(),finished_at=NULL,error_code=NULL,error_message=NULL,
+	_, err := q.tx.Exec(ctx, `UPDATE runs SET status='queued',attempt=0,available_at=now(),finished_at=NULL,error_code=NULL,error_message=NULL,publish_retry=publish_retry OR step='publish',
  precheck=CASE WHEN step='precheck' THEN NULL ELSE precheck END,
  precheck_ai_input=CASE WHEN step='precheck' THEN NULL ELSE precheck_ai_input END
  WHERE id=$1`, run)
 	return err
+}
+
+func (q *transaction) IsPublishRetry(ctx context.Context, run string) (bool, error) {
+	var retry bool
+	err := q.tx.QueryRow(ctx, "SELECT publish_retry FROM runs WHERE id=$1", run).Scan(&retry)
+	return retry, translate(err)
 }
 
 func (q *transaction) Completed(ctx context.Context, run string) (bool, error) {

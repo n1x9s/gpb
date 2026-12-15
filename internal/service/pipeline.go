@@ -103,6 +103,19 @@ func (p *Pipeline) Finish(ctx context.Context, j domain.Job, result StepResult, 
 			if err != nil {
 				return err
 			}
+			retry, err := tx.IsPublishRetry(ctx, j.ID)
+			if err != nil {
+				return err
+			}
+			if retry {
+				safe, err := tx.PendingPublishRetrySafe(ctx, j.Version, c.Version)
+				if err != nil {
+					return err
+				}
+				if !safe {
+					return p.failure(ctx, tx, j, checks.Invalid("retry_stale", "Черновик устарел после новой загрузки или смены версии."), duration)
+				}
+			}
 			base, err := tx.PublishVersion(ctx, j.Version)
 			if err != nil {
 				return err

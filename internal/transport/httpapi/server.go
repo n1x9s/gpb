@@ -53,12 +53,15 @@ func (s *Server) Handler() http.Handler {
 	bind("DELETE /api/v1/session", s.deleteSession)
 	bind("GET /api/v1/me", func(w http.ResponseWriter, r *http.Request, u domain.User) error { respond(w, 200, u); return nil })
 	bind("GET /api/v1/validators", s.validators)
+	bind("GET /api/v1/users", s.userList)
 	bind("POST /api/v1/initiatives", s.create)
 	bind("GET /api/v1/initiatives", s.list)
 	bind("GET /api/v1/initiatives/{id}", s.detail)
 	bind("PATCH /api/v1/initiatives/{id}", s.edit)
 	bind("POST /api/v1/initiatives/{id}/uploads", s.upload)
 	bind("GET /api/v1/initiatives/{id}/history", s.history)
+	bind("GET /api/v1/initiatives/{id}/messages", s.messages)
+	bind("POST /api/v1/initiatives/{id}/messages", s.addMessage)
 	bind("GET /api/v1/file-versions/{id}", s.version)
 	bind("GET /api/v1/file-versions/{id}/download", s.download)
 	bind("POST /api/v1/file-versions/{id}/tasks", s.rerun)
@@ -82,6 +85,26 @@ func (s *Server) validators(w http.ResponseWriter, _ *http.Request, _ domain.Use
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
 	respond(w, http.StatusOK, map[string]any{"items": items})
+	return nil
+}
+
+func (s *Server) userList(w http.ResponseWriter, _ *http.Request, _ domain.User) error {
+	items := make([]domain.User, 0, len(s.users))
+	for _, entry := range s.users {
+		items = append(items, entry.user)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	respond(w, http.StatusOK, map[string]any{"items": items})
+	return nil
+}
+
+func (s *Server) validateExecutor(id string) error {
+	if id == "" {
+		return nil
+	}
+	if _, ok := s.users[id]; !ok {
+		return domain.NewError(domain.Unprocessable, "invalid_executor", "Укажите существующего пользователя.")
+	}
 	return nil
 }
 

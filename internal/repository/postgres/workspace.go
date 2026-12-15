@@ -58,8 +58,9 @@ func (s *Store) FinancialPlan(ctx context.Context, id string, u domain.User) (do
 	var v domain.PlanView
 	err := s.pool.QueryRow(ctx, `
  SELECT jsonb_build_object(
- 'can_edit',a.id IS NOT NULL AND i.created_by<>$2 AND $3 AND gpb_can_review($2,i.reviewer_id,i.department) AND NOT (CASE WHEN jsonb_typeof(r.precheck->'imported')='array' THEN jsonb_array_length(r.precheck->'imported')>0 ELSE false END),
- 'plan',CASE WHEN (CASE WHEN jsonb_typeof(r.precheck->'imported')='array' THEN jsonb_array_length(r.precheck->'imported')>0 ELSE false END) THEN NULL ELSE p.payload END,
+ 'can_edit',a.id IS NOT NULL AND i.created_by<>$2 AND $3 AND gpb_can_review($2,i.reviewer_id,i.department) AND r.precheck->'imported'->0 IS NULL AND r.precheck->'estimates'->0 IS NULL,
+ 'plan',CASE WHEN r.precheck->'imported'->0 IS NULL AND r.precheck->'estimates'->0 IS NULL THEN p.payload END,
+ 'estimates',CASE WHEN jsonb_typeof(r.precheck->'estimates')='array' THEN r.precheck->'estimates' ELSE '[]'::jsonb END,
  'imported',CASE WHEN jsonb_typeof(r.precheck->'imported')='array' THEN r.precheck->'imported' ELSE '[]'::jsonb END,
  'history',coalesce((SELECT jsonb_agg(f.payload || jsonb_build_object('actor',f.actor,'revision',f.revision,'version_no',v.version_no) ORDER BY f.revision DESC)
  FROM financial_plans f JOIN runs r ON r.id=f.run_id JOIN file_versions v ON v.id=r.version_id WHERE r.initiative_id=i.id),'[]'::jsonb))
@@ -70,7 +71,7 @@ func (s *Store) FinancialPlan(ctx context.Context, id string, u domain.User) (do
 
 func (q *transaction) SavePlan(ctx context.Context, u domain.User, c domain.Initiative, p domain.Plan) error {
 	var allowed, approved, imported bool
-	if err := q.tx.QueryRow(ctx, `SELECT gpb_can_review($1,$2,$3),EXISTS(SELECT 1 FROM approved_manual_runs WHERE id=$4 AND run_id=$5),coalesce((SELECT CASE WHEN jsonb_typeof(precheck->'imported')='array' THEN jsonb_array_length(precheck->'imported')>0 ELSE false END FROM runs WHERE id=$5),false)`, u.ID, c.ReviewerID, c.Department, c.ID, p.Task).Scan(&allowed, &approved, &imported); err != nil {
+	if err := q.tx.QueryRow(ctx, `SELECT gpb_can_review($1,$2,$3),EXISTS(SELECT 1 FROM approved_manual_runs WHERE id=$4 AND run_id=$5),EXISTS(SELECT 1 FROM runs WHERE id=$5 AND (precheck->'imported'->0 IS NOT NULL OR precheck->'estimates'->0 IS NOT NULL))`, u.ID, c.ReviewerID, c.Department, c.ID, p.Task).Scan(&allowed, &approved, &imported); err != nil {
 		return err
 	}
 	if !allowed {

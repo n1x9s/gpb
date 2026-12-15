@@ -12,7 +12,28 @@ export type Message = {id:string;initiative_id:string;version_id:string;version_
 export type HistoryVersion = {version_id:string;version_no:number|null;filename:string;publication_status:string;tasks:Array<{task_id:string;status:string;step:string;attempt?:number|null;finance?:Finance|null;novelty?:Novelty|null;error_code?:string|null;block_reason?:string|null}>;reviews:Array<{id:string;run_id?:string;decision:string;comment:string;reviewer_id:string;review_mode?:string}>};
 export type ImportedMoney = {period:string;income:number;expense:number;income_source:string;expense_source:string;id?:string;title?:string;department?:string};
 export type FinancialAggregate = {effect_year:number;launch_year:number;quarter:number;quarter_complete:boolean;team:string;department:string;income:number;payroll:number;infrastructure:number;equipment:number;hiring:number;initiatives:number};
-export type Analytics = {imported?:ImportedMoney[];financial?:FinancialAggregate[];total:number;counts:Array<{status:string;department:string;stage:string;initiatives:number}>;effects:Array<{status:string;department:string;kind:string;period:string;initiatives:number;total_kopecks:number|string}>;without_amount:number;monthly:Array<{month:string;initiatives:number}>};
+export type Estimate = {
+  kind: 'resource' | 'potential_income' | 'risk_limit';
+  amount: string;
+  unit: string;
+  period: string;
+  source: string;
+  label: string;
+  warning: string;
+  id?: string;
+  title?: string;
+  department?: string;
+};
+export function checkEstimates(rows: unknown): asserts rows is Estimate[] | undefined {
+  if (rows === undefined) return;
+  if (!Array.isArray(rows) || !rows.every(row =>
+    row && ['resource','potential_income','risk_limit'].includes(row.kind)
+    && typeof row.amount === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(row.amount)
+    && ['unit','period','source','label','warning'].every(key => typeof row[key] === 'string')
+    && ['id','title','department'].every(key => row[key] === undefined || typeof row[key] === 'string')
+  )) throw Error('Некорректные данные об оценках из расчёта.');
+}
+export type Analytics = {estimates?:Estimate[];imported?:ImportedMoney[];financial?:FinancialAggregate[];total:number;counts:Array<{status:string;department:string;stage:string;initiatives:number}>;effects:Array<{status:string;department:string;kind:string;period:string;initiatives:number;total_kopecks:number|string}>;without_amount:number;monthly:Array<{month:string;initiatives:number}>};
 export type Accepted = {task_id:string;version_id?:string;initiative_id?:string;processing_status:string;status_url?:string;context_version?:string};
 function basic(login:string,password:string):string {const bytes=new TextEncoder().encode(`${login}:${password}`);return `Basic ${btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''))}`;}
 export class ApiClient {
@@ -37,7 +58,7 @@ export class ApiClient {
   list(query:URLSearchParams){return this.request<{items:Card[];total:number}>('/api/v1/initiatives?'+query)}
   detail(id:string){return this.request<Card>('/api/v1/initiatives/'+encodeURIComponent(id))}
   history(id:string,offset:number){return this.request<{versions:HistoryVersion[]}>(`/api/v1/initiatives/${encodeURIComponent(id)}/history?limit=20&offset=${offset}`)}
-  analytics(query:URLSearchParams){return this.request<Analytics>('/api/v1/analytics?'+query)}
+  async analytics(query:URLSearchParams){const data=await this.request<Analytics>('/api/v1/analytics?'+query);checkEstimates(data.estimates);return data}
   json<T>(path:string,method:string,body:unknown,key:string){return this.request<T>(path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},key)}
   upload(id:string,file:File,base:string|null,key:string){const data=new FormData();data.append('file',file);data.append('base_version_id',base??'');return this.request<Accepted>(`/api/v1/initiatives/${encodeURIComponent(id)}/uploads`,{method:'POST',body:data},key)}
   version(id:string){return this.request<{id:string;initiative_id:string;sha256:string;version_no?:number|null}>('/api/v1/file-versions/'+encodeURIComponent(id))}

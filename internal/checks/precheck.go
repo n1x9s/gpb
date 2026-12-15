@@ -199,8 +199,10 @@ func ValidatePrecheckOutput(data []byte, in PrecheckInput) (PrecheckResult, erro
 		if err = json.Unmarshal(top["ai_input"], &packet); err != nil {
 			return PrecheckResult{}, err
 		}
-		if rows, ok := packet["imported"]; ok {
-			public["imported"] = rows
+		for _, field := range []string{"imported", "estimates"} {
+			if rows, ok := packet[field]; ok {
+				public[field] = rows
+			}
 		}
 		result.AIInput = append(json.RawMessage(nil), top["ai_input"]...)
 		result.Public, err = json.Marshal(public)
@@ -541,6 +543,9 @@ func validateAIInputV2(input map[string]json.RawMessage, resultRules string, in 
 			seen[r.Period] = true
 		}
 	}
+	if _, ok := input["estimates"]; ok {
+		required = append(append([]string{}, required...), "estimates")
+	}
 	if err := requireExactKeys(input, required); err != nil {
 		return err
 	}
@@ -648,6 +653,9 @@ func validateAIInputV2(input map[string]json.RawMessage, resultRules string, in 
 		if !decodeString(area["sheet"], &sheet) || !names[sheet] {
 			return fmt.Errorf("v2 resolved area sheet not present in extraction")
 		}
+	}
+	if raw, ok := input["estimates"]; ok {
+		return validateEstimates(raw, input["resolved_areas"])
 	}
 	return nil
 }

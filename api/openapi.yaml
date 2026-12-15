@@ -916,6 +916,10 @@ paths:
                 type: object
                 properties:
                   can_edit: {type: boolean}
+                  estimates:
+                    type: array
+                    maxItems: 80
+                    items: {$ref: '#/components/schemas/Estimate'}
                   imported:
                     type: array
                     description: Суммы текущей задачи, извлечённые из файла или подтверждённые в уточнениях, в копейках.
@@ -1610,6 +1614,18 @@ components:
           type: string
           format: date-time
           nullable: true
+    Estimate:
+      type: object
+      description: Отдельная оценка из подтверждённой области в исходных единицах. Не включается в PnL.
+      required: [kind, amount, unit, period, source, label, warning]
+      properties:
+        kind: {type: string, enum: [resource, potential_income, risk_limit]}
+        amount: {type: string, pattern: '^[0-9]{1,16}(\.[0-9]{1,12})?$'}
+        unit: {type: string, maxLength: 64}
+        period: {type: string, maxLength: 100}
+        source: {type: string, maxLength: 160}
+        label: {type: string, maxLength: 300}
+        warning: {type: string, maxLength: 600}
     ImportedAmounts:
       type: object
       required: [period, income, expense, income_source, expense_source]
@@ -1713,6 +1729,10 @@ components:
           items:
             type: object
             additionalProperties: true
+        estimates:
+          type: array
+          maxItems: 80
+          items: {$ref: '#/components/schemas/Estimate'}
         imported:
           type: array
           description: Структурированные суммы в копейках по периодам и источникам.
@@ -1832,6 +1852,18 @@ components:
     Analytics:
       type: object
       properties:
+        estimates:
+          type: array
+          description: Только одобренные актуальные записи; периоды не суммируются. При фильтрах года, квартала или команды записи без таких меток исключены.
+          items:
+            allOf:
+            - {$ref: '#/components/schemas/Estimate'}
+            - type: object
+              required: [id, title, department]
+              properties:
+                id: {type: string, format: uuid}
+                title: {type: string}
+                department: {type: string}
         imported:
           type: array
           description: Только одобренные актуальные записи; периоды не суммируются. При фильтрах года, квартала или команды записи без таких меток исключены.

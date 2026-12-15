@@ -149,6 +149,7 @@ type AuditEntry struct {
 
 type Analytics struct {
 	Financial     json.RawMessage      `json:"financial"`
+	Estimates     json.RawMessage      `json:"estimates"`
 	Imported      json.RawMessage      `json:"imported"`
 	Total         int64                `json:"total"`
 	Counts        []CountByDepartment  `json:"counts"`

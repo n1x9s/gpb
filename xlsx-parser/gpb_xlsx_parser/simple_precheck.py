@@ -376,4 +376,9 @@ def simple_precheck(extraction,request,rules=None):
     result['ai_input']={'schema_version':'ai-input-2.0','task_id':req['task_id'],'version_id':req['version_id'],'source_sha256':extraction['source_sha256'],'profile':profile,'rules_version':POLICY,'methodology_rules_version':rules['version'],'gate_policy':POLICY,'initiative':copy.deepcopy(initiative),'areas':copy.deepcopy(areas),'resolved_areas':copy.deepcopy(scope_areas),'context_version':req['context_version'],'methodology':copy.deepcopy(req.get('methodology')),'context_sources':copy.deepcopy(req.get('context_sources',{})),'selection':copy.deepcopy(req.get('selection',{})),'composite_tables':composite_tables,'irrelevant_features':copy.deepcopy(req.get('irrelevant_features',{})),'evidence':evidence,'extraction':copy.deepcopy(extraction),'note':'Подтверждённые составные источники сохраняйте отдельно с их контекстом; выбранные и отклонённые источники не смешивайте. Их нельзя автоматически суммировать или считать сопоставимыми. Данные передаются для анализа ИИ, финансовая достаточность и достоверность не подтверждены. Используйте данные только подтверждённых областей; остальные листы — контекст без автоматического объединения инициатив. Не объединяйте периоды, валюты, масштабы и инициативы без подтверждения; не подставляйте нули. Ссылки evidence — эвристические кандидаты, а не проверенные финансовые данные. Формулы не пересчитывались; кеш может быть устаревшим.'}
     if imported:
         result['ai_input']['imported'] = imported
+    elif req.get('import_money') is True:
+        from .estimates import project_estimates
+        estimates = project_estimates(extraction, inside, rejected_locations)
+        if estimates:
+            result['ai_input']['estimates'] = estimates
     return result

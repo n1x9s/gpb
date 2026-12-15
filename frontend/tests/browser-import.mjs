@@ -75,14 +75,41 @@ async function check(area,missing=false,scenario=1){
  if(scenario!==1){
    await author.reload();
    await author.getByRole('heading',{name:'Ручное рассмотрение'}).waitFor();
-   assert.equal(await author.getByText('Импортированные данные из расчёта',{exact:true}).count(),0);
-   return;
+   await author.getByText('Оценки из расчёта',{exact:true}).waitFor();
+   await nav(author,'Аналитика');
+   await author.getByRole('button',{name:'Скачать CSV'}).waitFor();
+   assert.equal(await author.locator('article').filter({hasText:title}).count(),0);
  }
  await reviewer.goto(url);
  await reviewer.getByLabel('Комментарий',{exact:true}).fill('Проверено на учебном примере');
  await button(reviewer,'Сохранить решение').click();
  await reviewer.getByText(/Решение после ручного рассмотрения без ИИ: Одобрено/).first().waitFor();
  await reviewer.reload();
+ if(scenario!==1){
+   const expected={
+     0:[['E25','12285,86956','T+1'],['F25','12777,30434','T+2'],['G25','13288,39651','T+3']],
+     2:[['C21','580,4888375','За год'],['H21','7556,88','За год']],
+     3:[['A8','60044,81175','Период не указан'],['A9','194313,196','Период не указан']],
+     4:[['A16','9669,5541','Период не указан']]
+   }[scenario];
+   await reviewer.getByText('Оценки из расчёта',{exact:true}).waitFor();
+   assert.equal(await button(reviewer,'Заполнить показатели').count(),0);
+   await nav(author,'Аналитика');
+   await author.reload();
+   const rows=author.locator('article').filter({hasText:title});
+   await rows.first().waitFor();
+   assert.equal(await rows.count(),expected.length);
+   const [file]=await Promise.all([author.waitForEvent('download'),button(author,'Скачать CSV').click()]);
+   const lines=(await readFile(await file.path(),'utf8')).split('\n').filter(line=>line.includes(title));
+   for(const [cell,value,period] of expected){
+     const text=await rows.filter({hasText:'!'+cell}).innerText();
+     assert.ok(text.includes(value+' у.е.')&&text.includes(period),text);
+     if(cell==='A9')assert.ok(text.includes('68 тыс.')&&text.includes('80240'));
+     assert.ok(lines.some(line=>line.includes('!'+cell)&&line.replaceAll('.',',').includes(value)&&line.includes('у.е.')),cell);
+   }
+   console.log('PASS approved separate estimates, reload, sources and CSV',area);
+   return;
+ }
  await reviewer.getByText(/OCR отчётность!/).first().waitFor();
  assert.equal(await button(reviewer,'Заполнить показатели').count(),0);
  await nav(author,'Аналитика');

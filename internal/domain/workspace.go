@@ -41,11 +41,25 @@ type PlanInput struct {
 	Revision *int64 `json:"expected_revision"`
 }
 type PlanView struct {
-	CanEdit  bool              `json:"can_edit"`
-	Plan     *Plan             `json:"plan"`
-	History  []PlanRevision    `json:"history"`
-	Imported []ImportedAmounts `json:"imported"`
+	CanEdit   bool              `json:"can_edit"`
+	Plan      *Plan             `json:"plan"`
+	History   []PlanRevision    `json:"history"`
+	Estimates []Estimate        `json:"estimates"`
+	Imported  []ImportedAmounts `json:"imported"`
 }
+
+// Estimate preserves the workbook's decimal precision and native unit.
+// It never participates in kopeck totals or the quarterly financial plan.
+type Estimate struct {
+	Kind    string `json:"kind"`
+	Amount  string `json:"amount"`
+	Unit    string `json:"unit"`
+	Period  string `json:"period"`
+	Source  string `json:"source"`
+	Label   string `json:"label"`
+	Warning string `json:"warning"`
+}
+
 type ImportedAmounts struct {
 	Period        string `json:"period"`
 	Income        int64  `json:"income"`

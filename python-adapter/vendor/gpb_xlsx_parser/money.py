@@ -1,4 +1,4 @@
-"""Direct monetary pairs only. Never infer money from efficiency or savings."""
+"""Direct monetary amounts only. Never infer money from efficiency."""
 
 import re
 from decimal import Decimal, ROUND_HALF_UP
@@ -37,6 +37,9 @@ def kopecks(value, factor):
 def project(sheets, inside, request, questions, rejected, indirect):
     """Project only the confirmed rectangle(s), with source and period retained."""
     rows = defaultdict(dict)
+    # Savings may accompany a pair of explicit deltas. They are never a
+    # substitute for income and must not be added to absolute costs.
+    deltas = defaultdict(dict)
     placeholders = set()
     absent = set()
 
@@ -176,13 +179,64 @@ def project(sheets, inside, request, questions, rejected, indirect):
                     continue
                 source = f"{sheet}!{coord}" + (" (кеш формулы)" if cell.get("formula") else "")
                 rows[sheet, period][key] = (abs(amount) if key == "expense" else amount, source)
+                if match[1] in ("дополнительный доход", "дополнительные доходы", "дополнительные расходы"):
+                    deltas[sheet, period][key] = (r, c, j, header)
+
+        for identity, points in deltas.items():
+            if identity[0] != sheet or points.keys() != {"income", "expense"}:
+                continue
+            start, col, j, income_header = points["income"]
+            end, other_col, other_j, expense_header = points["expense"]
+            if col != other_col or j != other_j or abs(end - start) > 2:
+                continue
+            candidates = []
+            for row in range(max(start, end)-2, min(start, end)+3):
+                label = text(row, col)
+                m = re.fullmatch(r"(?:сокращение сопоставимых расходов|экономия сопоставимых расходов)(?:[, (]+([^)]*)\)?)?", label)
+                if m:
+                    candidates.append((row, m))
+            if not candidates:
+                continue
+            if len(candidates) != 1:
+                ambiguous = True
+                continue
+            row, m = candidates[0]
+            if income_header != expense_header:
+                ambiguous = True
+                continue
+            if income_header is None:
+                trailing = text(row, j + 1).upper()
+                period = trailing if PERIOD.fullmatch(trailing) else UNKNOWN
+                if period != identity[1]:
+                    ambiguous = True
+                    continue
+            unit = scale((m[1] or "").strip())
+            adjacent = scale(text(row, col + 1)) if col + 1 < j else None
+            fact = grid.get((row, j), {})
+            addr = fact.get("coordinate")
+            if (m[1] and not unit) or not (unit or adjacent) or (unit and adjacent and unit != adjacent):
+                missing_unit = True
+                continue
+            value = kopecks(fact.get("cached_value") if fact.get("formula") else fact.get("value"), unit or adjacent)
+            if value is None or value < 0 or fact.get("references", {}).get("external") or (sheet, addr) in rejected:
+                ambiguous = True
+                continue
+            source = f"{sheet}!{addr}" + (" (кеш формулы)" if fact.get("formula") else "")
+            rows[identity]["savings"] = (value, source)
 
     if "money_cells" in request:
         try:
             explicit = _confirmed_cells(request["money_cells"], sheets, inside, rejected)
             # A correction to one metric must not discard the known counterpart.
             for identity, pair in explicit.items():
-                if len(pair) == 1 and not ambiguous and not missing_unit:
+                if "savings" in rows.get(identity, {}):
+                    if ambiguous or missing_unit:
+                        raise ValueError("Уточните область и единицы экономии.")
+                    saved = rows[identity]["savings"]
+                    if any(f[1].split(" (")[0] == saved[1].split(" (")[0] for f in pair.values()):
+                        raise ValueError("Источник экономии уже выбран для другого показателя.")
+                    pair["savings"] = saved
+                if len(set(pair) & set(NAMES)) == 1 and not ambiguous and not missing_unit:
                     for key, fact in rows.get(identity, {}).items():
                         if key not in pair:
                             if fact[1].split(" (")[0] == next(iter(pair.values()))[1].split(" (")[0]:
@@ -255,7 +309,7 @@ def _finish(rows, request, questions, ask, placeholders, absent):
             )
             if period != UNKNOWN:
                 questions[-1]["period"] = period
-        if len(pair) == 2:
+        if "income" in pair and "expense" in pair:
             result.append(
                 dict(
                     period=period,
@@ -263,6 +317,7 @@ def _finish(rows, request, questions, ask, placeholders, absent):
                     expense=pair["expense"][0],
                     income_source=pair["income"][1],
                     expense_source=pair["expense"][1],
+                    **({"savings": pair["savings"][0], "savings_source": pair["savings"][1]} if "savings" in pair else {}),
                 )
             )
     for q in questions[:]:

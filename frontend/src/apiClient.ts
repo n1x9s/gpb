@@ -10,7 +10,7 @@ export type Novelty = {status:string;source?:string;matches?:Array<{initiative_i
 export type Task = {task_id:string;version_id:string;initiative_id:string;processing_status:'queued'|'running'|'waiting_clarification'|'waiting_manual_review'|'manual_reviewed'|'completed'|'failed';step:string;attempt:number;result_id?:string|null;finance?:Finance|null;novelty?:Novelty|null;error_code?:string|null;error_message?:string|null;block_reason?:string|null};
 export type Message = {id:string;initiative_id:string;version_id:string;version_no:number|null;author_id:string;text:string;created_at:string};
 export type HistoryVersion = {version_id:string;version_no:number|null;filename:string;publication_status:string;tasks:Array<{task_id:string;status:string;step:string;attempt?:number|null;finance?:Finance|null;novelty?:Novelty|null;error_code?:string|null;block_reason?:string|null}>;reviews:Array<{id:string;run_id?:string;decision:string;comment:string;reviewer_id:string;review_mode?:string}>};
-export type ImportedMoney = {conditional_units?:boolean;period:string;income:number;expense:number;income_source:string;expense_source:string;id?:string;title?:string;department?:string};
+export type ImportedMoney = {conditional_units?:boolean;period:string;income:number;expense:number;savings?:number;savings_source?:string;income_source:string;expense_source:string;id?:string;title?:string;department?:string};
 export type FinancialAggregate = {effect_year:number;launch_year:number;quarter:number;quarter_complete:boolean;team:string;department:string;income:number;payroll:number;infrastructure:number;equipment:number;hiring:number;initiatives:number};
 export type Estimate = {
   kind: 'resource' | 'potential_income' | 'risk_limit';

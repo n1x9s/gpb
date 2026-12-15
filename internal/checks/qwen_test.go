@@ -118,7 +118,7 @@ func TestQwenRechecksPositiveNoveltyMatches(t *testing.T) {
 			calls := 0
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
-				body := `{"comparisons":[{"initiative_id":"second","similar":true,"reason":"общая технология"},{"initiative_id":"third","similar":false,"reason":"иная операция"}]}`
+				body := `{"c1":{"similar":true,"reason":"общая технология"},"c2":{"similar":false,"reason":"иная операция"}}`
 				if calls == 2 {
 					body = `{"same_operation_and_object":` + outcome + `,"reason":"сверили процессы"}`
 				}

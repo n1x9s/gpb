@@ -34,3 +34,31 @@ func TestReserveScope(t *testing.T) {
 		t.Fatal("absent first year")
 	}
 }
+
+func TestUnmeasuredClaimVersusContradiction(t *testing.T) {
+	b := matrixFixture([3]string{"Фактический эффект", "руб.", "5"})
+	note := Ref{"Отчёт", "K19"}
+	b.Cells = append(b.Cells, Cell{Ref: note, Value: "Итог взят по прогнозу без замера"})
+	gaps := unmeasuredActual(b)
+	if len(gaps) != 1 || gaps[0].MethodRule != "F03" || gaps[0].Outcome != "missing" {
+		t.Fatal(gaps)
+	}
+	fs := []Finding{{Rule: "presentation", Evidence: []Ref{note, b.Cells[0].Ref}, Outcome: "error"}, {Rule: "attribution", Evidence: []Ref{note, {"Отчёт", "B9"}}, Outcome: "error"}, {Rule: "arithmetic", Evidence: []Ref{note}, Outcome: "error"}}
+	classifyMeasurementGaps(fs, gaps)
+	if fs[0].Outcome != "missing" || fs[1].Outcome != "error" || fs[2].Outcome != "error" {
+		t.Fatal(fs)
+	}
+	b.Cells[3].Value = "Сопоставление прогноза и факта по результатам измерения"
+	if len(unmeasuredActual(b)) > 0 {
+		t.Fatal("actual observation")
+	}
+}
+
+func TestAllocatedCostsNeverBecomeProfit(t *testing.T) {
+	b := matrixFixture([3]string{"Консолидированные расходы", "млн руб.", "6"})
+	ref := b.Cells[2].Ref
+	f, err := Assess(domain.Card{}, b, rulesOK(ref), &AmountSource{Ref: ref, Unit: "million_rub", Kind: "actual", Period: "annual"})
+	if err != nil || f.Amount != nil || f.Status != "verified" {
+		t.Fatal(f, err)
+	}
+}

@@ -155,6 +155,9 @@ func (m Model) financeAttempt(ctx context.Context, card domain.Card, book Book, 
 		answer.Amount, answer.Components = nil, nil
 		answer.Checks = append(answer.Checks, Finding{Rule: "period_units", Outcome: "missing", Explanation: "Модель указала рублёвый итог для расчёта в условных единицах. Сумма исключена.", Action: "Для денежной оценки предоставьте расчёт в реальной валюте."})
 	}
+	gaps := unmeasuredActual(book)
+	classifyMeasurementGaps(answer.Checks, gaps)
+	local = append(local, gaps...)
 	report, err := Assess(card, book, answer.Checks, answer.Amount, answer.Components...)
 	if err == nil && m.ollamaQwen() && len(book.PrecheckContext) > 0 && report.Status == "verification_error" {
 		if err = m.recheck(ctx, card, workbook, book, answer.Checks); err != nil {
@@ -170,6 +173,15 @@ func (m Model) financeAttempt(ctx context.Context, card domain.Card, book Book, 
 					report, err = Assess(card, book, answer.Checks, answer.Amount, answer.Components...)
 					break
 				}
+			}
+		}
+	}
+	if err == nil && report.Amount != nil && report.Amount.Kind == "actual" {
+		for _, gap := range gaps {
+			if report.Amount.Ref == gap.Evidence[1] {
+				report.Amount = nil
+				report.Reconciliation = nil
+				break
 			}
 		}
 	}
@@ -228,7 +240,7 @@ func Assess(card domain.Card, book Book, findings []Finding, source *AmountSourc
 			res.Checks = append(res.Checks, Finding{Rule: "excel_error", Outcome: "error", Pages: "10–11", Explanation: "Excel вернул " + cell.Fault + " в " + cell.Ref.String() + ".", Evidence: []Ref{cell.Ref}, Action: "Исправьте формулу и её исходные данные."})
 		}
 	}
-	if source != nil && index[source.Ref].Number != "" && nonMonetaryValue(index, source.Ref) {
+	if source != nil && index[source.Ref].Number != "" && (nonMonetaryValue(index, source.Ref) || costOnlyValue(index, source.Ref)) {
 		source, parts = nil, nil
 	}
 	if source != nil {

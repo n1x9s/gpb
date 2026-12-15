@@ -527,6 +527,8 @@ func validateAIInputV2(input map[string]json.RawMessage, resultRules string, in 
 			Income        *int64 `json:"income"`
 			Expense       *int64 `json:"expense"`
 			IncomeSource  string `json:"income_source"`
+			Savings       *int64 `json:"savings,omitempty"`
+			SavingsSource string `json:"savings_source,omitempty"`
 			ExpenseSource string `json:"expense_source"`
 		}
 		d := json.NewDecoder(bytes.NewReader(raw))
@@ -537,6 +539,9 @@ func validateAIInputV2(input map[string]json.RawMessage, resultRules string, in 
 		seen := map[string]bool{}
 		const limit = 1<<53 - 1
 		for _, r := range rows {
+			if (r.Savings != nil) != (r.SavingsSource != "") || r.Savings != nil && (*r.Savings < 0 || *r.Savings > limit || r.SavingsSource == r.IncomeSource || r.SavingsSource == r.ExpenseSource) {
+				return fmt.Errorf("invalid savings or source")
+			}
 			if r.Period == "" || seen[r.Period] || r.Income == nil || r.Expense == nil || *r.Expense < 0 || *r.Expense > limit || *r.Income > limit || *r.Income < -limit || r.IncomeSource == "" || r.ExpenseSource == "" {
 				return fmt.Errorf("invalid money period, amount or source")
 			}

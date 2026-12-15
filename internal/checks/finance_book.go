@@ -323,6 +323,9 @@ func boundMoney(rows []domain.ImportedAmounts, index map[string]bool, raw json.R
 		if req.Cells != nil {
 			income, expense = req.Cells.Income, req.Cells.Expense
 		}
+		if row.Savings != nil && (strings.HasPrefix(row.SavingsSource, "Инициатор: ") || !check("savings", row.SavingsSource, "", *row.Savings)) {
+			return false
+		}
 		if !check("income", row.IncomeSource, income, row.Income) || !check("expense", row.ExpenseSource, expense, row.Expense) {
 			return false
 		}

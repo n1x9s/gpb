@@ -441,3 +441,66 @@ func nonMonetaryValue(index map[Ref]Cell, ref Ref) bool {
 	}
 	return false
 }
+
+// A forecast copied into an actual column without a measurement is a
+// missing observation, not proof that the numeric value is wrong (§12).
+func unmeasuredActual(book Book) []Finding {
+	index := book.Index()
+	var gaps []Finding
+	for _, c := range book.Cells {
+		if matrixLabels[matrixText(c.Value)] != "actual" {
+			continue
+		}
+		x, y, err := excelize.CellNameToCoordinates(c.Cell)
+		if err != nil {
+			continue
+		}
+		for _, step := range [][2]int{{1, 0}, {0, 1}} {
+			at := func(j int) Cell {
+				a, _ := excelize.CoordinatesToCellName(x+j*step[0], y+j*step[1])
+				return index[Ref{c.Sheet, a}]
+			}
+			if dim, _ := matrixUnit(at(1).Value); dim != "money" || at(2).Number == "" {
+				continue
+			}
+			for _, j := range []int{3, 4} {
+				note := at(j)
+				if note.Number != "" || note.Formula != "" {
+					break
+				}
+				text := matrixText(note.Value)
+				if (strings.Contains(text, "прогноз") || strings.Contains(text, "по плану")) && (strings.Contains(text, "без замер") || strings.Contains(text, "без измерен") || strings.Contains(text, "замеров нет") || strings.Contains(text, "замеры не проводил")) {
+					gaps = append(gaps, Finding{Rule: "attribution", MethodRule: "F03", Outcome: "missing", Severity: "clarification", Evidence: []Ref{c.Ref, at(2).Ref, note.Ref}, Explanation: "Вместо измеренного результата указан прогноз. Числовая ошибка этим не доказана.", Action: "Приложите замер фактического эффекта и укажите метод сравнения или оставьте сумму только в прогнозе."})
+					break
+				}
+			}
+		}
+	}
+	return gaps
+}
+
+// Allocation totals are costs. Never publish them as positive financial impact.
+func costOnlyValue(index map[Ref]Cell, ref Ref) bool {
+	x, y, err := excelize.CellNameToCoordinates(ref.Cell)
+	if err != nil {
+		return false
+	}
+	for _, step := range [][2]int{{1, 0}, {0, 1}} {
+		at := func(j int) Cell {
+			a, _ := excelize.CoordinatesToCellName(x-j*step[0], y-j*step[1])
+			return index[Ref{ref.Sheet, a}]
+		}
+		if dim, _ := matrixUnit(at(1).Value); dim != "money" {
+			continue
+		}
+		label := matrixText(at(2).Value)
+		switch matrixLabels[label] {
+		case "infra", "allocated", "rd", "success", "failed", "expense", "costs", "support":
+			return true
+		}
+		if strings.HasPrefix(label, "расходы команды ") {
+			return true
+		}
+	}
+	return false
+}

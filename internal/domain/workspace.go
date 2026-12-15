@@ -66,6 +66,8 @@ type ImportedAmounts struct {
 	Income           int64  `json:"income"`
 	Expense          int64  `json:"expense"`
 	IncomeSource     string `json:"income_source"`
+	Savings          *int64 `json:"savings,omitempty"`
+	SavingsSource    string `json:"savings_source,omitempty"`
 	ExpenseSource    string `json:"expense_source"`
 }
 type PlanRevision struct {

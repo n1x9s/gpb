@@ -61,3 +61,16 @@ it('separates workbook units and rubles even when initiative and period coincide
   expect(metrics.getByText('9,60 ₽')).toBeTruthy();
   expect(screen.getAllByRole('article')[0].textContent).not.toContain('₽');
 });
+
+it('includes standalone savings once in the approved workbook and sources',async()=>{
+  const base={id:'a',title:'Проект А',period:'T',income:1000000000,expense:500000000,income_source:'Файл!D6',expense_source:'Файл!D8'};
+  const panel=await openPanel({imported:[{...base,savings:300000000,savings_source:'Файл!D7'},{...base,period:'T+1'}]});
+  const metrics=within(panel.querySelector<HTMLElement>('.metrics')!);
+  expect(metrics.getByText('3 000 000,00 ₽')).toBeTruthy();
+  expect(metrics.getByText('8 000 000,00 ₽')).toBeTruthy();
+  expect(screen.getByText(/Файл!D7/)).toBeTruthy();
+  expect(screen.getByRole('columnheader',{name:'Экономия'})).toBeTruthy();
+  fireEvent.change(screen.getByRole('combobox',{name:'Период показателей'}),{target:{value:'1'}});
+  expect(metrics.queryByText('Экономия')).toBeNull();
+  expect(metrics.getAllByText('5 000 000,00 ₽')).toHaveLength(2);
+});

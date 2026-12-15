@@ -27,6 +27,21 @@ class ImportTest(unittest.TestCase):
             ),
         )
 
+    def test_savings_are_separate_from_costs(self):
+        income = ["Дополнительный доход", "млн руб.", 10]
+        expense = ["Дополнительные расходы", "млн руб.", 5]
+        savings = ["Сокращение сопоставимых расходов", "тыс. руб.", 3000]
+        for rows in ([income,savings,expense], [expense,income,savings], [savings,income,expense]):
+            (row,) = self.run_book(rows)["ai_input"]["imported"]
+            self.assertEqual(row["income"]+row["savings"]-row["expense"], 800000000)
+            self.assertEqual(row["savings_source"], "Sheet!C"+str(rows.index(savings)+1))
+        (row,) = self.run_book([income, savings[:2]+[0], expense])["ai_input"]["imported"]
+        self.assertEqual(row["savings"], 0)
+        (row,) = self.run_book([income, expense])["ai_input"]["imported"]
+        self.assertNotIn("savings", row)
+        mixed = self.run_book([income+["T"], savings+["T+1"], expense+["T"]])
+        self.assertTrue(any(v["code"] == "money_scope" for v in mixed["questions"]))
+
     def test_summary(self):
         rows = [["Доходы, руб.", "Расходы, руб."], [21.125, -1.005]]
         r = self.run_book(rows, money_answers={"income": {"value": "999", "source": "вне книги"}})

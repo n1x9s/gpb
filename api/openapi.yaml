@@ -1656,6 +1656,8 @@ components:
           description: При true значения выражены в сотых долях условной единицы книги. При false значения выражены в копейках. В ответе предварительной проверки признак задан на уровне всей книги.
         income: {type: integer, format: int64, description: Доход в сотых долях единицы.}
         expense: {type: integer, format: int64, minimum: 0, description: Неотрицательный расход в сотых долях единицы.}
+        savings: {type: integer, format: int64, minimum: 0, description: Сокращение сопоставимых расходов в сотых долях единицы.}
+        savings_source: {type: string}
         income_source: {type: string}
         expense_source: {type: string}
     PrecheckRequest:

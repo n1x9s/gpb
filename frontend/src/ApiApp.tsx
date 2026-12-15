@@ -390,33 +390,36 @@ function AnalyticsPage({client}:{client:ApiClient}) {
   </>;
 }
 
-type PlotAmounts={income:bigint|null;costs:bigint|null};
+type PlotAmounts={savings?:bigint|null;income:bigint|null;costs:bigint|null};
 function formatAmount(value:bigint|null,conditional=false){return value===null?'Недоступно':money(value.toString(),conditional)}
-function FinancialSummary({income,costs,conditional=false}:PlotAmounts&{conditional?:boolean}){
-  return <div className="metrics">
+function FinancialSummary({income,costs,savings,conditional=false}:PlotAmounts&{conditional?:boolean}){
+  return <div className={savings===undefined?"metrics":"metrics with-savings"}>
     <div><span>Доход</span><strong>{formatAmount(income,conditional)}</strong></div>
+    {savings!==undefined&&<div><span>Экономия</span><strong>{formatAmount(savings,conditional)}</strong></div>}
     <div><span>Затраты</span><strong>{formatAmount(costs,conditional)}</strong></div>
-    <div><span>Чистый эффект</span><strong>{formatAmount(income===null||costs===null?null:income-costs,conditional)}</strong></div>
+    <div><span>Чистый эффект</span><strong>{formatAmount(income===null||costs===null||savings===null?null:income+(savings??0n)-costs,conditional)}</strong></div>
   </div>;
 }
 
 function AmountPlot({bars,caption,conditional=false}:{conditional?:boolean;bars:(PlotAmounts&{key:string})[];caption:string}){
-  const maximum=bars.reduce((max,b)=>[b.income,b.costs].reduce<bigint>((m,n)=>n!==null&&n>m?n:m,max),0n);
+  const hasSavings=bars.some(b=>b.savings!==undefined);
+  const maximum=bars.reduce((max,b)=>[b.income,b.costs,b.savings??null].reduce<bigint>((m,n)=>n!==null&&n>m?n:m,max),0n);
   const height=(n:bigint|null)=>maximum&&n!==null&&n>0n?Math.max(1,Number(n*180n/maximum)):0;
   // Do not display a negative amount as a zero-height positive bar.
-  const negative=bars.some(b=>(b.income??0n)<0n||(b.costs??0n)<0n);
+  const negative=bars.some(b=>(b.income??0n)<0n||(b.costs??0n)<0n||(b.savings??0n)<0n);
   return <>
     {negative?<p>В этом расчёте есть отрицательные значения. Смотрите суммы в таблице.</p>:<>
       <div className="chart" aria-hidden="true">{bars.map((b,i)=>
-        <div className="bar-group" key={i} style={{flex:'1 0 104px',minWidth:104}}>
+        <div className="bar-group" key={i} style={{flex:'1 0 104px',minWidth:hasSavings?120:104}}>
           <div className="bar" style={{height:height(b.income)}}/>
+          {hasSavings&&<div className="bar" style={{background:'#087764',height:height(b.savings??null)}}/>}
           <div className="bar cost" style={{height:height(b.costs)}}/>
           <span>{b.key}</span>
         </div>)}</div>
-      <p><span style={{color:'#155eef'}}>■</span> Доход　<span style={{color:'#91a9cc'}}>■</span> Затраты</p>
+      <p><span style={{color:'#155eef'}}>■</span> Доход　{hasSavings&&<><span style={{color:'#087764'}}>■</span> Экономия　</>}<span style={{color:'#91a9cc'}}>■</span> Затраты</p>
     </>}
-    <table><caption>{caption}</caption><thead><tr><th>Период</th><th>Доход</th><th>Затраты</th></tr></thead><tbody>
-      {bars.map((b,i)=><tr key={i}><th scope="row">{b.key}</th><td>{formatAmount(b.income,conditional)}</td><td>{formatAmount(b.costs,conditional)}</td></tr>)}
+    <table><caption>{caption}</caption><thead><tr><th>Период</th><th>Доход</th>{hasSavings&&<th>Экономия</th>}<th>Затраты</th></tr></thead><tbody>
+      {bars.map((b,i)=><tr key={i}><th scope="row">{b.key}</th><td>{formatAmount(b.income,conditional)}</td>{hasSavings&&<td>{b.savings===undefined?'—':formatAmount(b.savings,conditional)}</td>}<td>{formatAmount(b.costs,conditional)}</td></tr>)}
     </tbody></table>
   </>;
 }
@@ -482,6 +485,7 @@ function WorkbookAnalytics({rows}:{rows:NonNullable<Analytics['imported']>}){
   const bars=current.map(row=>({
     key:row.period||'Период не указан',
     income:Number.isSafeInteger(row.income)?BigInt(row.income):null,
+    savings:row.savings===undefined?undefined:Number.isSafeInteger(row.savings)?BigInt(row.savings):null,
     costs:Number.isSafeInteger(row.expense)&&row.expense>=0?BigInt(row.expense):null,
   }));
   return <section className="rule">
@@ -495,9 +499,9 @@ function WorkbookAnalytics({rows}:{rows:NonNullable<Analytics['imported']>}){
         {bars.map((b,i)=><option key={i} value={i}>{b.key}</option>)}
       </select></label>
     </div>
-    <FinancialSummary conditional={conditional} income={bars[period].income} costs={bars[period].costs}/>
+    <FinancialSummary conditional={conditional} income={bars[period].income} savings={bars[period].savings} costs={bars[period].costs}/>
     <h3>Финансовый эффект по периодам</h3>
-    <AmountPlot conditional={conditional} bars={bars} caption={conditional?'Доход и затраты в условных единицах Excel':'Доход и затраты выбранной инициативы по данным Excel'}/>
+    <AmountPlot conditional={conditional} bars={bars} caption={bars.some(b=>b.savings!==undefined)?(conditional?'Доход, экономия и затраты в условных единицах Excel':'Доход, экономия и затраты выбранной инициативы по данным Excel'):conditional?'Доход и затраты в условных единицах Excel':'Доход и затраты выбранной инициативы по данным Excel'}/>
     <ImportedBreakdown items={rows} heading="Все показатели из Excel и источники"/>
   </section>;
 }

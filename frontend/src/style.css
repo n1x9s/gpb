@@ -26,3 +26,5 @@ table{border-collapse:collapse;width:100%;max-width:620px;text-align:left}captio
   .registry-filter label { display: block; margin: 0 0 12px; }
   .registry-filter > label > select { width: 100%; }
 }
+
+.metrics.with-savings{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}

@@ -84,3 +84,27 @@ func mergeChecks(report *Finance, local []Finding) {
 func mandatoryRule(id string) bool {
 	return id == "sources" || id == "period_units" || id == "arithmetic" || id == "presentation"
 }
+
+// Only normalise an objection that cites exactly the unmeasured claim.
+// A contradiction involving other evidence must remain available for review.
+func classifyMeasurementGaps(findings []Finding, gaps []Finding) {
+	for i, f := range findings {
+		if f.Outcome != "error" || len(f.Evidence) == 0 || (f.Rule != "presentation" && f.Rule != "attribution" && f.Rule != "monitoring") {
+			continue
+		}
+		for _, gap := range gaps {
+			matches, hasNote := true, false
+			for _, ref := range f.Evidence {
+				if ref == gap.Evidence[2] {
+					hasNote = true
+				} else if ref != gap.Evidence[0] && ref != gap.Evidence[1] {
+					matches = false
+				}
+			}
+			if matches && hasNote {
+				findings[i].Outcome = "missing"
+				break
+			}
+		}
+	}
+}

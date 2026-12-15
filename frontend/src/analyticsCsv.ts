@@ -23,8 +23,9 @@ export function analyticsCsv(data: Analytics): string {
       const conditional=row.conditional_units;
       const amounts=[
         ['Доход',importedAmount(row.income,true,conditional),row.income_source],
+        ...(row.savings===undefined?[]:[['Экономия',importedAmount(row.savings,true,conditional),row.savings_source??'']]),
         ['Расход',importedAmount(row.expense,false,conditional),row.expense_source],
-        ['Эффект',importedEffect(row.income,row.expense,conditional),'Доход − расход'],
+        ['Эффект',importedEffect(row.income,row.expense,conditional,row.savings),row.savings===undefined?'Доход − расход':'Доход + экономия − расход'],
       ];
       return amounts.map(([name,value,source])=>[
         'Импорт из файла • '+name,'',row.department??'','',row.period,1,conditional?'':value,'','','',row.title??'',source,

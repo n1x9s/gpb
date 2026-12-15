@@ -193,9 +193,13 @@ func matrixMath(book Book) []Finding {
 				end++
 			}
 			if !duplicate {
+				start := len(findings)
 				findings = append(findings, s.evaluate()...)
 				findings = append(findings, s.evidenceGaps(index)...)
 				findings = append(findings, s.cashScenario(index)...)
+				for i := start; i < len(findings); i++ {
+					findings[i].series = rows[0].point.label
+				}
 			}
 			rows = rows[end:]
 		}
@@ -277,7 +281,7 @@ func (s matrixSeries) evaluate() []Finding {
 			// Prioritisation and monitoring alone never invalidate a financial total.
 			key, _, _ := strings.Cut(fields[0], ":")
 			switch key {
-			case "grossInterest", "capitalSaving", "score", "roi", "change", "payback", "combined", "increment", "hours", "sales", "freed", "lift", "allocated":
+			case "fullVersion", "grossInterest", "capitalSaving", "score", "roi", "change", "payback", "combined", "increment", "hours", "sales", "freed", "lift", "allocated":
 				f.Outcome = "missing"
 				f.Severity = "clarification"
 			}
@@ -401,7 +405,7 @@ func (s matrixSeries) cashScenario(index map[Ref]Cell) []Finding {
 	if want.Sign() < 0 {
 		desc = "В консервативном сценарии за заданный горизонт окупаемость не достигнута."
 	}
-	f := Finding{Rule: "arithmetic", MethodRule: "F06", Outcome: "ok", Explanation: desc + " Накопленный поток составляет " + matrixNumber(want) + " ₽.", Evidence: []Ref{b.value, c.value, h.value, i.value}}
+	f := Finding{metric: "balance", Rule: "arithmetic", MethodRule: "F06", Outcome: "ok", Explanation: desc + " Накопленный поток составляет " + matrixNumber(want) + " ₽.", Evidence: []Ref{b.value, c.value, h.value, i.value}}
 	if want.FloatString(2) != b.n.FloatString(2) {
 		f.Outcome = "missing"
 		f.Severity = "clarification"

@@ -73,7 +73,7 @@ func (s matrixSeries) periodChecks() []Finding {
 			sum.Add(sum, p.n)
 			refs = append(refs, p.value, p.label, p.unit)
 		}
-		if count < 2 || last-first+1 != count {
+		if spec.total == "lifeTotal" && first != 1 || count < 2 || last-first+1 != count {
 			continue
 		}
 		f := Finding{metric: spec.total, Rule: "presentation", MethodRule: "F08", Outcome: "ok", Evidence: refs, Explanation: fmt.Sprintf("%s составляет %s ₽. В %s указано %s ₽.", spec.caption, matrixNumber(sum), target.value, matrixNumber(target.n))}

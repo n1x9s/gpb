@@ -33,7 +33,7 @@ var matrixLabels = map[string]string{
 	"снижение ожидаемых потерь": "lossDelta", "предотвращенные потери до затрат": "lossDelta",
 	"результат с ии": "with", "результат без ии": "without", "эффект ии": "delta", "вклад ии": "delta",
 	"совместный эффект": "joint", "консолидированный эффект": "combined",
-	"эффект предыдущей версии": "old", "эффект новой версии": "new", "добавочный эффект": "increment",
+	"полный эффект": "fullVersion", "эффект предыдущей версии": "old", "эффект новой версии": "new", "добавочный эффект": "increment",
 	"численность без улучшений": "staffBase", "численность после внедрения": "staffAfter", "высвобождение": "freed",
 	"общие расходы на инфраструктуру": "infra", "консолидированные расходы": "allocated",
 	"горизонт расчета": "horizon", "порог roi_rices": "roiLimit", "порог изменения": "changeLimit",
@@ -92,6 +92,7 @@ var matrixEquations = []matrixEquation{
 	{"F06", "arithmetic", "Снижение потерь до затрат равно разнице ожидаемых потерь без ИИ и с ИИ", "lossDelta:money lossBefore:money lossAfter:money", matrixDifference},
 	{"F03", "baseline", "Вклад ИИ равен разнице сопоставимых результатов с ИИ и без него", "delta:money with:money without:money", matrixDifference},
 	{"F07", "double_count", "При общем периметре консолидированный эффект равен совместному", "combined:money joint:money", func(a []*big.Rat) *big.Rat { return a[0] }},
+	{"F07", "double_count", "Полный эффект новой версии при общей базе равен её эффекту без повторного включения предыдущей версии", "fullVersion:money new:money old:money", func(a []*big.Rat) *big.Rat { return a[0] }},
 	{"F07", "double_count", "Прирост новой версии равен разнице её эффекта и эффекта предыдущей версии", "increment:money new:money old:money", matrixDifference},
 	{"F06", "arithmetic", "Высвобождение равно разнице сопоставимой и новой численности", "freed:fte staffBase:fte staffAfter:fte", matrixDifference},
 	{"F05", "net_costs", "Накопительные затраты включают успешный и неудачный запуски", "rd:money success:money failed:money", func(a []*big.Rat) *big.Rat {

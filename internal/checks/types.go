@@ -51,6 +51,7 @@ type Comparison struct {
 	Reason  string `json:"reason"`
 }
 type Finding struct {
+	series      Ref
 	metric      string
 	MethodRule  string `json:"method_rule,omitempty"`
 	VerifiedBy  string `json:"verified_by,omitempty"`

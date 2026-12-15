@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -56,6 +57,7 @@ func (m Model) ask(ctx context.Context, instruction string, input any, output an
 	if m.ollamaQwen() {
 		if format != nil {
 			params["response_format"] = format
+			params["max_tokens"] = 3072
 		}
 		params["reasoning_effort"] = "none"
 		params["temperature"] = 0
@@ -80,7 +82,28 @@ func (m Model) ask(ctx context.Context, instruction string, input any, output an
 		}
 		client = &http.Client{Timeout: timeout}
 	}
+	start := time.Now()
+	phase := "novelty"
+	if strings.Contains(instruction, "GPB_FINANCE_V1") {
+		phase = "finance"
+	} else if strings.HasPrefix(instruction, disputePrompt) {
+		phase = "dispute"
+	}
+	if strings.Contains(instruction, "Ответ не прошёл проверку формата") {
+		phase = "repair"
+	}
 	resp, err := client.Do(req)
+	elapsed := time.Since(start)
+	var tokensIn, tokensOut, status int
+	finish := "failed"
+	if m.ollamaQwen() {
+		defer func() {
+			log.Printf("qwen phase=%s status=%d headers_ms=%d total_ms=%d input_tokens=%d output_tokens=%d finish=%s", phase, status, elapsed.Milliseconds(), time.Since(start).Milliseconds(), tokensIn, tokensOut, finish)
+		}()
+	}
+	if resp != nil {
+		status = resp.StatusCode
+	}
 	if err != nil {
 		return &Problem{"llm_unavailable", "Нет ответа от сервиса LLM. Проверьте соединение и настройки.", true}
 	}
@@ -89,6 +112,10 @@ func (m Model) ask(ctx context.Context, instruction string, input any, output an
 		return &Problem{"llm_http_error", fmt.Sprintf("Сервис LLM вернул HTTP %d.", resp.StatusCode), resp.StatusCode == 408 || resp.StatusCode == 429 || resp.StatusCode >= 500}
 	}
 	var envelope struct {
+		Usage struct {
+			Prompt     int `json:"prompt_tokens"`
+			Completion int `json:"completion_tokens"`
+		} `json:"usage"`
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
@@ -101,6 +128,13 @@ func (m Model) ask(ctx context.Context, instruction string, input any, output an
 		return badReply()
 	}
 	ch := envelope.Choices[0]
+	tokensIn, tokensOut = envelope.Usage.Prompt, envelope.Usage.Completion
+	switch ch.Finish {
+	case "length", "stop", "content_filter":
+		finish = ch.Finish
+	default:
+		finish = "other"
+	}
 	if ch.Finish == "length" || ch.Finish == "content_filter" || json.Unmarshal([]byte(ch.Message.Content), output) != nil {
 		return badReply()
 	}

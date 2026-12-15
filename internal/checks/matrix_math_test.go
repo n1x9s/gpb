@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/n1x9s/gpb/internal/domain"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -95,6 +96,9 @@ func TestMatrixMathControlCases(t *testing.T) {
 			t.Fatal(err)
 		}
 		f := matrixMath(b)
+		if (metricScope(domain.Card{}, b, f) != "") != (i == 10 || i == 16 || i == 18) {
+			t.Errorf("unexpected scope: %s", name)
+		}
 		block := ""
 		for _, v := range f {
 			if v.Severity == "blocker" {

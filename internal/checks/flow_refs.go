@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/n1x9s/gpb/internal/domain"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -64,67 +63,94 @@ func mixedFlows(b Book) []Ref {
 	return nil
 }
 
-// Compare an explicitly stated population with the population actually
-// multiplied in a risk estimate. Never infer the correct side of the conflict.
-var statedClients = regexp.MustCompile(`(?i)(?:^|[(])\s*([0-9]{1,9})\s*тыс\.?\s+(?:условных\s+)?клиентов\s*(?:$|[)])`)
+// Bind an explicit parenthesized quantity to a unique, directly multiplied
+// operand of the same kind. A number in arbitrary prose is not proof.
+var statedVolume = regexp.MustCompile(`(?i)(?:^|[(])\s*([0-9]{1,12}|[0-9]{1,3}(?: [0-9]{3})+)\s*(тыс\.?|млн\.?)?\s+(?:условных\s+)?(клиентов|операций|сделок|документов|заявок|контактов|обращений|платежей|договоров)\s*(?:$|[)])`)
 var productOnly = regexp.MustCompile(`^=?[A-Z]{1,3}[1-9][0-9]*(?:\*[A-Z]{1,3}[1-9][0-9]*)+$`)
+var clientBaseLabel = regexp.MustCompile(`^(?:текущая |действующая )?клиентская база(?: \([^()]*\))?$`)
+var countLabel = regexp.MustCompile(`^(?:число|количество|объем|база|поток) (?:подходящих |целевых )?(клиентов|операций|сделок|документов|заявок|контактов|обращений|платежей|договоров)$`)
 
-func populationConflict(book Book, estimates []domain.Estimate) *Finding {
+func quantityConflicts(book Book) []Finding {
 	index := book.Index()
-	adjacent := func(ref Ref) Cell {
+	adjacent := func(ref Ref, dx int) Cell {
 		x, y, _ := excelize.CellNameToCoordinates(ref.Cell)
-		name, _ := excelize.CoordinatesToCellName(x+1, y)
+		name, _ := excelize.CoordinatesToCellName(x+dx, y)
 		return index[Ref{ref.Sheet, name}]
 	}
-	for _, estimate := range estimates {
-		if estimate.Kind != "risk_limit" {
+	var out []Finding
+	for _, total := range book.Cells {
+		if total.Formula == "" || total.Fault != "" || total.FormulaUnreadable {
 			continue
 		}
-		i := strings.LastIndexByte(estimate.Source, '!')
-		if i <= 0 {
-			continue
-		}
-		total := index[Ref{estimate.Source[:i], estimate.Source[i+1:]}]
 		expr := strings.ToUpper(strings.NewReplacer("$", "", " ", "").Replace(total.Formula))
 		if !productOnly.MatchString(expr) {
 			continue
 		}
-		note := adjacent(total.Ref)
-		match := statedClients.FindStringSubmatch(note.Value)
-		if match == nil {
-			continue
-		}
-		stated, _ := strconv.ParseInt(match[1], 10, 64)
-		for _, addr := range formulaAddress.FindAllString(expr, -1) {
-			ref := Ref{total.Sheet, addr}
-			label := adjacent(ref)
-			if !strings.Contains(strings.ToLower(label.Value), "клиентская база") {
+		for _, side := range []int{-1, 1} {
+			note := adjacent(total.Ref, side)
+			if note.Formula != "" {
 				continue
 			}
-			raw := index[ref].Number
-			if len(raw) > 64 {
+			text := matrixText(note.Value)
+			matches := statedVolume.FindAllStringSubmatch(text, 2)
+			if len(matches) != 1 {
 				continue
 			}
-			n, ok := new(big.Rat).SetString(raw)
+			match := matches[0]
+			unit := match[3]
+			scale := int64(1)
+			switch strings.TrimSuffix(match[2], ".") {
+			case "тыс":
+				scale = 1000
+			case "млн":
+				scale = 1000000
+			}
+			stated, _ := strconv.ParseInt(strings.ReplaceAll(match[1], " ", ""), 10, 64)
+			stated *= scale
+			var operand, label Cell
+			hits := 0
+			for _, addr := range formulaAddress.FindAllString(expr, -1) {
+				v := index[Ref{total.Sheet, addr}]
+				if v.Cell == "" {
+					continue
+				}
+				for _, direction := range []int{-1, 1} {
+					l := adjacent(v.Ref, direction)
+					if l.Formula != "" || l.Ref == note.Ref {
+						continue
+					}
+					name := matrixText(l.Value)
+					parts := countLabel.FindStringSubmatch(name)
+					if (len(parts) > 1 && parts[1] == unit) || (unit == "клиентов" && clientBaseLabel.MatchString(strings.TrimSuffix(name, ", клиентов"))) {
+						hits++
+						operand, label = v, l
+					}
+				}
+			}
+			if hits != 1 || operand.Fault != "" || operand.FormulaUnreadable || len(operand.Number) > 64 {
+				continue
+			}
+			n, ok := new(big.Rat).SetString(operand.Number)
 			if !ok || !n.IsInt() || !n.Num().IsInt64() {
 				continue
 			}
 			actual := n.Num().Int64()
-			if actual < 0 || (actual >= stated*1000-500 && actual <= stated*1000+500) {
+			if actual < 0 || actual >= stated-scale/2 && actual <= stated+scale/2 {
 				continue
 			}
-			return &Finding{Rule: "arithmetic", Outcome: "error", Explanation: fmt.Sprintf("В %s указано %d тыс. клиентов. Формула %s использует %s (%d клиентов). Расходятся исходные данные.", note.Cell, stated, total.Cell, addr, actual), Evidence: []Ref{note.Ref, total.Ref, ref, label.Ref}, Action: "Уточните численность клиентской базы и приведите к одному значению описание и расчёт."}
+			// Automatic return requires a clear link between the note and this
+			// calculation. A possible alternative scenario goes to the reviewer.
+			severity, outcome := "clarification", "missing"
+			prefix, _, _ := strings.Cut(text, "(")
+			if prefix == "" || strings.TrimSpace(prefix) == "база расчета" || strings.HasSuffix(strings.TrimSpace(prefix), "действующую базу клиентов") || strings.TrimSpace(prefix) == "проверка базы" {
+				severity, outcome = "blocker", "error"
+			}
+			out = append(out, Finding{Rule: "arithmetic", MethodRule: "F01", Outcome: outcome, Severity: severity,
+				Explanation: fmt.Sprintf("В %s указано %d %s. Формула %s использует %s (%d %s).", note.Cell, stated, unit, total.Cell, operand.Cell, actual, unit),
+				Evidence:    []Ref{note.Ref, total.Ref, operand.Ref, label.Ref}, Action: "Сверьте объём в описании и формуле. Если это разные сценарии, укажите, к какому относится каждый объём."})
 		}
 	}
-	return nil
-}
-
-func sameConflict(f, issue Finding) bool {
-	seen := map[Ref]bool{}
-	for _, v := range f.Evidence {
-		seen[v] = true
-	}
-	return seen[issue.Evidence[0]] && seen[issue.Evidence[2]]
+	return out
 }
 
 // A claim about residual work needs an actual quotation from a cited note.

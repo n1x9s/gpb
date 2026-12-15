@@ -2,7 +2,7 @@ package checks
 
 import "encoding/json"
 
-const MethodVersion = "alliance-2025/registry-4"
+const MethodVersion = "alliance-2025/registry-5"
 
 type Problem struct {
 	Code      string `json:"code"`
@@ -51,6 +51,9 @@ type Comparison struct {
 	Reason  string `json:"reason"`
 }
 type Finding struct {
+	metric      string
+	MethodRule  string `json:"method_rule,omitempty"`
+	VerifiedBy  string `json:"verified_by,omitempty"`
 	Severity    string `json:"severity,omitempty"`
 	ID          string `json:"finding_id,omitempty"`
 	Pages       string `json:"pdf_pages,omitempty"`

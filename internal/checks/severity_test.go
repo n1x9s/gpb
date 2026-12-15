@@ -9,8 +9,8 @@ func TestFindingPriority(t *testing.T) {
 	ref := Ref{"Лист", "A1"}
 	book := Book{Cells: []Cell{{Ref: ref, Number: "1"}}}
 	for _, tc := range []struct{ stage, rule, outcome, severity, status string }{
-		{"idea", "uncertainty", "missing", "recommendation", "verified"},
-		{"pilot", "uncertainty", "missing", "recommendation", "verified"},
+		{"idea", "uncertainty", "missing", "clarification", "insufficient_data"},
+		{"pilot", "uncertainty", "missing", "clarification", "insufficient_data"},
 		{"implemented", "uncertainty", "missing", "clarification", "insufficient_data"},
 		{"idea", "uncertainty", "error", "clarification", "verification_error"},
 		{"pilot", "realization", "missing", "clarification", "insufficient_data"},
@@ -58,5 +58,70 @@ func TestAutoReturnNeedsConfirmedExcelFault(t *testing.T) {
 		if e != nil || r.AutoReturned != tc.block || r.Status != "verification_error" || r.Checks[1].Severity != "clarification" || (r.Checks[len(fs)].Severity == "blocker") != r.AutoReturned {
 			t.Fatal(r, e)
 		}
+	}
+}
+
+func TestMatrixAdvisoryAndUntrustedFields(t *testing.T) {
+	ref := Ref{"New", "J4"}
+	fs := rulesOK(ref)
+	for i := range fs {
+		fs[i].MethodRule = "F99"
+		fs[i].VerifiedBy = "server"
+		fs[i].Severity = "blocker"
+		if fs[i].Rule == "uncertainty" {
+			fs[i].Action = "Можно добавить анализ чувствительности"
+		}
+	}
+	r, e := Assess(domain.Card{Stage: "pilot"}, Book{Cells: []Cell{{Ref: ref, Number: "1"}}}, fs, nil)
+	if e != nil || r.AutoReturned || r.Status != "verified" {
+		t.Fatal(e, r)
+	}
+	codes := map[string]bool{}
+	for _, f := range r.Checks {
+		codes[f.MethodRule] = true
+		if f.VerifiedBy != "model" || f.MethodRule == "F99" || f.MethodRule == "" || (f.Severity == "recommendation") != (f.Rule == "uncertainty") {
+			t.Fatal(f)
+		}
+	}
+	if len(codes) != 9 {
+		t.Fatal(codes)
+	}
+}
+
+func TestQuantityConflictsOutsideRisk(t *testing.T) {
+	b := Book{Cells: []Cell{
+		{Ref: Ref{"Обработка", "C14"}, Value: "Количество операций"},
+		{Ref: Ref{"Обработка", "D14"}, Number: "1500.0"},
+		{Ref: Ref{"Обработка", "C19"}, Value: "База расчёта (2 500 операций)"},
+		{Ref: Ref{"Обработка", "D19"}, Formula: "D14*D16", Number: "15000"},
+		{Ref: Ref{"Обработка", "D16"}, Number: "10"},
+	}}
+	f := quantityConflicts(b)
+	if len(f) != 1 || f[0].Severity != "blocker" {
+		t.Fatal(f)
+	}
+	b.Cells[2].Value = "Прогноз другого года (2 500 операций)"
+	if x := quantityConflicts(b); len(x) > 0 && x[0].Severity == "blocker" {
+		t.Fatal(x)
+	}
+	b.Cells[2].Value = "База расчёта (2 500 сделок)"
+	if len(quantityConflicts(b)) != 0 {
+		t.Fatal("different units")
+	}
+}
+
+func TestAnnualPeriods(t *testing.T) {
+	rows := [][3]string{}
+	for _, m := range calendarMonths {
+		rows = append(rows, [3]string{"Эффект за " + m, "руб.", "10"})
+	}
+	rows = append(rows, [3]string{"Фактический эффект за год", "руб.", "125"})
+	f := matrixMath(matrixFixture(rows...))
+	if len(f) != 1 || f[0].Severity != "blocker" {
+		t.Fatal(f)
+	}
+	f = matrixMath(matrixFixture(rows[9:]...))
+	if len(f) != 1 || f[0].Severity != "clarification" {
+		t.Fatal(f)
 	}
 }

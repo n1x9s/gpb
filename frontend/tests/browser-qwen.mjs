@@ -131,7 +131,7 @@ function verifyModel(rec){
  for(const c of f.checks){
   assert(['error','missing','ok','na'].includes(c.outcome));
   assert(c.explanation?.trim());
-  assert(rec.cardText.includes(c.rule+': '+c.outcome),'Missing UI finding '+c.rule);
+  assert(rec.cardText.includes(c.explanation),'Missing UI finding '+c.rule);
   if(['missing','error'].includes(c.outcome))assert(c.next_action?.trim());
   if(c.outcome==='error'||c.outcome==='ok')assert(c.evidence?.length);
   for(const ref of c.evidence??[]){

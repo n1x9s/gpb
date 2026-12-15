@@ -104,7 +104,7 @@ func keyedTestChecks(fs []Finding) map[string]Finding {
 	return out
 }
 func TestRuleKeys(t *testing.T) {
-	b, _ := json.Marshal(qwenFormat(Book{}, false))
+	b, _ := json.Marshal(qwenFormat(Book{}, false, false))
 	for _, r := range Rules {
 		if !strings.Contains(string(b), r.ID) {
 			t.Fatal(r.ID)
@@ -130,5 +130,24 @@ func TestQwenRechecksPositiveNoveltyMatches(t *testing.T) {
 				t.Fatalf("calls=%d result=%+v err=%v", calls, report, err)
 			}
 		})
+	}
+}
+
+func TestInvalidScopedReplyStopsAfterOneRepair(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var req struct{ Messages []struct{ Content string } }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) < 1 || (calls == 2 && !strings.Contains(req.Messages[0].Content, "не прошёл проверку формата")) {
+			t.Error("missing correction prompt")
+		}
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": "{}"}}}})
+	}))
+	defer srv.Close()
+	b := Book{Cells: []Cell{{Ref: Ref{"Проект", "C3"}, Number: "100"}}, PrecheckContext: json.RawMessage(`{}`)}
+	f, err := (Model{Model: "qwen3.8:27b", BaseURL: srv.URL + "/v1"}).Finance(t.Context(), domain.Card{}, b)
+	expectCode(t, err, "llm_invalid_response")
+	if calls != 2 || f.Status != "" || f.AutoReturned {
+		t.Fatal(calls, f)
 	}
 }

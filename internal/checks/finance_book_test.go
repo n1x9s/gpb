@@ -150,7 +150,7 @@ func TestFinanceBookEducationalWorkbook(t *testing.T) {
 					t.Error(c.Number)
 				}
 			}
-			if tc.ranges[0] == "A2:B9" && populationConflict(got, projection.Estimates) == nil {
+			if tc.ranges[0] == "A2:B9" && len(quantityConflicts(got)) != 1 {
 				t.Error("expected a conflict between B9 and A3")
 			}
 			if tc.sheet == "OCR отчётность" {

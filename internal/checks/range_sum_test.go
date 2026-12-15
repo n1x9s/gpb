@@ -3,7 +3,6 @@ package checks
 import (
 	"testing"
 
-	"github.com/n1x9s/gpb/internal/domain"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -54,18 +53,18 @@ func TestRiskPopulationDisagreement(t *testing.T) {
 		{Ref: Ref{"Риски", "C8"}, Formula: "$A$3*A2*A1"},
 		{Ref: Ref{"Риски", "D8"}, Value: "Проверка базы (68 тыс. условных клиентов)"},
 	}}
-	es := []domain.Estimate{{Kind: "risk_limit", Source: "Риски!C8"}}
-	got := populationConflict(b, es)
-	if got == nil || got.Outcome != "error" || got.Evidence[0].Cell != "D8" {
+
+	got := quantityConflicts(b)
+	if len(got) != 1 || got[0].Severity != "blocker" || got[0].Evidence[0].Cell != "D8" {
 		t.Fatal(got)
 	}
 	b.Cells[0].Number = "68240"
-	if populationConflict(b, es) != nil {
+	if len(quantityConflicts(b)) != 0 {
 		t.Fatal("matching population")
 	}
 	b.Cells[0].Number = "80240"
 	b.Cells[3].Value = "Проверка базы (68 тыс. рублей)"
-	if populationConflict(b, es) != nil {
+	if len(quantityConflicts(b)) != 0 {
 		t.Fatal("unit mismatch")
 	}
 }

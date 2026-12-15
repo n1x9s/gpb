@@ -28,7 +28,7 @@ const groups = [
  ['passed','Без замечаний'],
 ] as const;
 const ruleLabels:Record<string,string> = {
- baseline:'База сравнения', attribution:'Вклад ИИ', net_costs:'Затраты', period_units:'Период и единицы',
+ sources:'Источники', presentation:'Представление результата', baseline:'База сравнения', attribution:'Вклад ИИ', net_costs:'Затраты', period_units:'Период и единицы',
  realization:'Денежный эффект', arithmetic:'Арифметика', double_count:'Двойной учёт', uncertainty:'Допущения и риски',
  monitoring:'Мониторинг', formula_trace:'Источники формулы', excel_error:'Ошибка Excel', net_reconciliation:'Сверка итога',
 };
@@ -42,6 +42,7 @@ function FinanceView({finance}:{finance:Finance|null|undefined}){
    {finance.amount&&<p>Итог: <strong>{money(finance.amount.kopecks)}</strong> · {finance.amount.period} · {finance.amount.kind}</p>}
    {groups.map(([level,title])=>{
      const items=checks.filter(check=>{
+       if(check.severity==='recommendation')return level==='recommendation';
        if(check.outcome==='ok'||check.outcome==='na')return level==='passed';
        return (check.severity??'clarification')===level;
      });
@@ -49,7 +50,7 @@ function FinanceView({finance}:{finance:Finance|null|undefined}){
      return <div key={level} data-severity={level} className="finding-group">
        <h3>{title} · {items.length}</h3>
        {items.map((check,i)=><div className="finding" key={check.finding_id||i}>
-         <strong>{ruleLabels[check.rule]??check.rule}</strong> <small>{check.rule}: {check.outcome}</small>
+         <strong>{check.method_rule&&check.method_rule+' · '}{ruleLabels[check.rule]??check.rule}</strong> <small>{check.verified_by==='server'?'Сверка по файлу':check.verified_by==='model'?'Проверка ИИ':check.rule+': '+check.outcome}</small>
          <p>{check.explanation}</p>
          {check.evidence?.map((v,j)=><small key={j}>{v.sheet}: {v.cell}　</small>)}
          {check.next_action&&<p className="finding-action">{check.next_action}</p>}

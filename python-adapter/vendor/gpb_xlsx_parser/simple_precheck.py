@@ -7,7 +7,76 @@ from openpyxl.utils.cell import range_boundaries, coordinate_from_string, column
 from .precheck import _text, _confirmed, _extraction_failure, load_rules, _in_area, _id
 from .parser import numeric_text_candidate
 
-POLICY='document-sufficiency-2026-12-11-v2'
+POLICY='document-sufficiency-2026-12-15-v3'
+
+# The input gate recognises coherent series, not the validity of a claim.
+# A labelled calculation may measure capacity, risk or priority without any
+# revenue line. Keep each value as evidence, never turn it into a PnL amount.
+_metric = re.compile(
+    r'\b(?:эффект\w*|результат\w*|расход\w*|затрат\w*|стоимост\w*|'
+    r'время|длительност\w*|трудо\w*|объ[её]м\w*|численност\w*|'
+    r'высвобожд\w*|автоматизац\w*|поток\w*|выплат\w*|окупаемост\w*|'
+    r'дол[яи]|конверси\w*|охват\w*|уверенност\w*|доход\w*|'
+    r'ненайм|сокращен\w*|значимост\w*|порог\w*|горизонт\w*|изменени\w*|'
+    r'точност\w*|ошиб\w*|качеств\w*|скорост\w*|nps|ставк\w*|срок\w*|'
+    r'размещени\w*|ликвидност\w*|резерв\w*|капитал\w*|фондировани\w*|риск\w*|'
+    r'impact|roi(?:_rices)?|rices|npv|cltv|cf|pnl)\b', re.I)
+_result = re.compile(
+    r'\b(?:эффект\w*|высвобожд\w*|окупаемост\w*|стоимост\w*\s+обработк\w*|'
+    r'(?:накоп\w*|распредел\w*|консолид\w*|итогов\w*|суммарн\w*)\s+(?:затрат\w*|расход\w*)|'
+    r'точност\w*|nps|дол[яи]\s+ошиб\w*|доход\w*\s+(?:от\s+)?размещени\w*|'
+    r'(?:изменени\w*|стоимост\w*|экономи\w*|снижени\w*|восстановлени\w*)\s+(?:резерв\w*|капитал\w*)|'
+    r'roi(?:_rices)?|rices|npv|cltv)\b', re.I)
+_metric_unit = re.compile(
+    r'(?:(?:тыс|млн|млрд)\.?\s*)?(?:руб(?:лей)?\.?|₽|rub|у\.?\s*е\.?|'
+    r'час(?:а|ов)?|ч\.?|мин\.?|минут\w*|мес\.?|шт\.?|%|балл\w*|пше|fte|'
+    r'п\.?\s*п\.?|пункт\w*|дн\.?|дней|год\w*|лет|сек\.?|секунд\w*|'
+    r'коэф\.?|коэффициент|доля)(?:\s*/\s*\w+\.?)?', re.I)
+
+
+def _series_evidence(sheets, areas, numbers):
+    groups = {}
+    for ref in numbers:
+        sheet, coord = ref['sheet'], ref['coordinate']
+        cells = sheets[sheet]
+        fact = cells[coord]
+        n = fact.get('cached_value') if fact.get('formula') else fact.get('value')
+        if type(n) not in (int, float) or not math.isfinite(n):
+            continue
+        row, col = fact['row'], fact['column']
+        for across in (False, True):
+            pos, axis = (col, row) if across else (row, col)
+            if axis < 3:
+                continue
+            def address(k):
+                return get_column_letter(pos)+str(k) if across else get_column_letter(k)+str(pos)
+            label, unit = cells.get(address(axis-2), {}), cells.get(address(axis-1), {})
+            if label.get('formula') or unit.get('formula'):
+                continue
+            title, scale = label.get('value'), unit.get('value')
+            if not isinstance(title, str) or not isinstance(scale, str):
+                continue
+            title = ' '.join(title.casefold().split())
+            if not _metric.search(title) or not _metric_unit.fullmatch(scale.strip()):
+                continue
+            for i, (area, (left, top, right, bottom)) in enumerate(areas):
+                if (area['sheet'] == sheet and left <= label['column'] <= col <= right
+                        and top <= label['row'] <= row <= bottom):
+                    groups.setdefault((i, across, axis), []).append((pos, title, coord))
+                    break
+    locations = set()
+    for (i, _, _axis), points in groups.items():
+        block = []
+        for point in sorted(points) + [None]:
+            if block and (point is None or point[0] != block[-1][0]+1):
+                titles = {p[1] for p in block}
+                if len(titles) == len(block) >= 3 and any(_result.search(s) for s in titles):
+                    locations.update((areas[i][0]['sheet'], p[2]) for p in block)
+                block = []
+            if point:
+                block.append(point)
+    return locations
+
 
 def simple_precheck(extraction,request,rules=None):
     req=request if isinstance(request,dict) else {}
@@ -108,9 +177,10 @@ def simple_precheck(extraction,request,rules=None):
     # Evidence references only heuristic candidates, not arbitrary numbers such
     # as a year in a header. The complete raw extraction remains unchanged.
     raw_evidence=evidence
-    candidate_locations={(c['sheet'],c['value_coordinate']) for c in recognized}
+    series=_series_evidence(sheets,valid_areas,raw_evidence)
+    candidate_locations=series | {(c['sheet'],c['value_coordinate']) for c in recognized}
     evidence=[ref for ref in evidence if (ref['sheet'],ref['coordinate']) in candidate_locations]
-    if valid_areas and raw_evidence and labels and not found:
+    if valid_areas and raw_evidence and labels and not found and not series:
         ask('calculation_relevance','Данные для финансового расчёта','not_found','Не удалось распознать показатели расчёта; укажите их расположение или предоставьте описанный расчёт.')
     # When the caller explicitly specifies a known method and no direct net
     # result is found, request the missing drivers for that method. This is a
@@ -124,9 +194,9 @@ def simple_precheck(extraction,request,rules=None):
     if method is not None and (not isinstance(method,str) or method not in methods): ask('calculation_method','Способ расчёта','ambiguous','Уточните тип и способ расчёта либо оставьте способ неуказанным.')
     labor_clues={'operation_volume','unit_time','time_after','hour_cost','effort_before','effort_after'}
     direct_clues={'net_effect','income_delta','expense_reduction','incremental_cost','income','cost','effect','loss_before','loss_after','deal_margin','conversion_delta'}
-    if found and found.issubset({'incremental_cost','cost'}):
+    if not series and found and found.issubset({'incremental_cost','cost'}):
         ask('effect_basis','Основание эффекта','not_found','Найдены только расходы. Укажите данные о выгоде или эффекте либо предоставьте основание расчёта.')
-    if method is None and found.intersection(labor_clues) and len(found.intersection(labor_clues))<3 and not found.intersection(direct_clues):
+    if not series and method is None and found.intersection(labor_clues) and len(found.intersection(labor_clues))<3 and not found.intersection(direct_clues):
         ask('calculation_basis','Основание расчёта','not_found','Для оценки одной ставки или времени укажите исходные показатели расчёта либо предоставьте готовый расчёт.')
     if isinstance(method,str) and method in methods and method!='direct' and 'net_effect' not in found:
         required=methods[method].get('required',{}); missing=[{'parameter':key,'name':name} for key,name in required.items() if key not in found]
@@ -269,6 +339,43 @@ def simple_precheck(extraction,request,rules=None):
             if len(set(suffixes))!=len(suffixes):return None
             if not any(a['sheet']==sheet and all(_in_area({'sheet':sheet,'label_coordinate':coord,'value_coordinate':coord},[a]) for coord in [parent['coordinate']]+[x['label_coordinate'] for x in selected]+[x['value_coordinate'] for x in selected]) for a,b in valid_areas):return None
             heading={'coordinate':parent['coordinate'],'text':ptext}
+        elif key=='cost':
+            # A total and its explicitly named cost centres / launch outcomes
+            # are different facts. Never choose between competing totals.
+            if len(options)<3 or not all((sheet,c['value_coordinate']) in series for c in options):return None
+            if len({c.get('period') for c in options})!=1 or len({c.get('unit') for c in options})!=1:return None
+            if not any(all(_in_area(c,[area]) for c in options) for area,_ in valid_areas):return None
+            values=[facts[c['value_coordinate']] for c in options]
+            if len({v['column'] for v in values})!=1:return None
+            col=values[0]['column']
+            if not all((sheet,get_column_letter(col)+str(r)) in series for r in range(min(v['row'] for v in values),max(v['row'] for v in values)+1)):return None
+            titles=[' '.join(c['label'].casefold().split()) for c in options]
+            if len(set(titles))!=len(titles):return None
+            totals=[t for t in titles if re.fullmatch(r'(?:итоговые|накопительные|консолидированные|суммарные) расходы',t)]
+            if len(totals)!=1:return None
+            detail=[t for t in titles if t not in totals]
+            grouped=[t for t in detail if re.fullmatch(r'расходы (?:команды|отдела|подразделения) [\w-]+',t)]
+            overhead=[t for t in detail if re.fullmatch(r'общие расходы на .+',t)]
+            launches={t.removeprefix('расходы на ') for t in detail}
+            if not (len(grouped)>=2 and len(overhead)<=1 and len(grouped)+len(overhead)==len(detail) or launches=={'успешный запуск','неудачный запуск'}):return None
+            selected=options;heading=None
+        elif key in ('error_rate','conversion'):
+            # Distinct experimental groups or before/after observations are
+            # separate facts, never competing estimates of a single group.
+            if len(options)!=2:return None
+            a,b=options
+            names={re.sub(r'\s+',' ',c['label'].casefold().strip()) for c in options}
+            if key=='error_rate':
+                if names not in ({'доля ошибок до','доля ошибок после'},
+                                 {'доля ошибок до внедрения','доля ошибок после внедрения'}):return None
+            elif names not in ({'конверсия без ии','конверсия с ии'}, {'конверсия до внедрения','конверсия после внедрения'}):
+                if not any(re.fullmatch(r'конверсия контрол(?:я|ьной группы)',name) for name in names):return None
+                if not any(re.fullmatch(r'конверсия (?:теста|тестовой группы|экспериментальной группы)',name) for name in names):return None
+            if a.get('unit') not in ('%', 'доля') or a.get('unit')!=b.get('unit') or a.get('period')!=b.get('period'):return None
+            first,second=facts[a['value_coordinate']],facts[b['value_coordinate']]
+            if first['column']!=second['column'] or abs(first['row']-second['row'])!=1:return None
+            if not any(all(_in_area(c,[area]) for c in options) for area,_ in valid_areas):return None
+            selected=options;heading=None
         elif key=='exposure':
             if len(options)!=2:return None
             current=[c for c in options if re.search(r'(?i)текущ[а-яё]*\s+клиентск[а-яё]*\s+баз',c['label'])]

@@ -81,7 +81,7 @@ func (m Model) financeAttempt(ctx context.Context, card domain.Card, book Book, 
 			sheets[c.Sheet][c.Cell] = values
 		}
 		workbook = map[string]any{"cells": sheets, "precheck_context": book.PrecheckContext}
-		format = qwenFormat(book, false, card.Stage == "implemented")
+		format = qwenFormat(book, card.Stage == "implemented")
 		prompt = financePrompt + reconciliationPrompt + verdictPrompt + compactFormat + keyedFormat
 	}
 	input := map[string]any{"initiative": card, "rules": Rules, "workbook": workbook}
@@ -160,7 +160,7 @@ func (m Model) financeAttempt(ctx context.Context, card domain.Card, book Book, 
 	local = append(local, gaps...)
 	report, err := Assess(card, book, answer.Checks, answer.Amount, answer.Components...)
 	if err == nil && m.ollamaQwen() && len(book.PrecheckContext) > 0 && report.Status == "verification_error" {
-		if err = m.recheck(ctx, card, workbook, book, answer.Checks); err != nil {
+		if err = m.recheck(ctx, card, book, answer.Checks); err != nil {
 			return Finance{}, err
 		}
 		classifyMeasurementGaps(answer.Checks, gaps)

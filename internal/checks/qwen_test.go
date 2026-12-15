@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,49 +47,47 @@ func TestQwenScopedFinance(t *testing.T) {
 }
 
 func TestQwenDisputeCannotApproveOrInventEvidence(t *testing.T) {
-	ref := Ref{"Выбранный лист", "B7"}
-	book := Book{Cells: []Cell{{Ref: ref, Value: "110", Number: "110"}, {Ref: Ref{ref.Sheet, "B8"}, Value: "пояснение"}, {Ref: Ref{ref.Sheet, "B9"}, Value: "другое"}}, PrecheckContext: json.RawMessage(`{"conditional_units":true}`)}
-	for _, test := range []struct {
-		outcome, cell string
-		valid         bool
+	a, b, c := Ref{"Лист", "B7"}, Ref{"Лист", "B8"}, Ref{"Лист", "B9"}
+	book := Book{Cells: []Cell{{Ref: a, Value: "110"}, {Ref: b, Value: "120"}, {Ref: c, Value: "unrelated"}}}
+	for _, tc := range []struct {
+		name, outcome, want string
+		refs, injected      []Ref
 	}{
-		{"missing", "B7", true}, {"error", "B7", true}, {"ok", "B7", false}, {"error", "D1", false}, {"ok", "B8,B9", true}, {"ok", "B7,B8", true},
+		{"single", "ok", "missing", []Ref{a}, nil},
+		{"confirmed", "ok", "ok", []Ref{b, a}, nil},
+		{"error", "error", "error", []Ref{a, b}, nil},
+		{"inline", "ok", "missing", []Ref{a, b}, nil},
+		{"switch", "ok", "", []Ref{a, b}, []Ref{a, c}},
+		{"swap", "missing", "", []Ref{a, b}, []Ref{b, a}},
+		{"invent", "error", "", []Ref{a, b}, []Ref{{"Другой", "C10"}}},
 	} {
-		t.Run(test.outcome+test.cell, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var req struct{ Messages []struct{ Content string } }
-				if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.Messages) != 2 {
+				var req struct {
+					Messages []struct{ Content string }
+					Format   json.RawMessage `json:"response_format"`
+				}
+				if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.Messages) != 2 || strings.Contains(req.Messages[1].Content, "unrelated") || strings.Contains(string(req.Format), "evidence") || !strings.Contains(string(req.Format), "baseline") {
 					t.Error("wrong request")
-					return
 				}
-				var findings []Finding
-				if strings.Contains(req.Messages[1].Content, `"disputes"`) {
-					findings = []Finding{{Rule: "baseline", Outcome: test.outcome, Action: "Сверьте", Explanation: "Проверено"}}
-					for _, a := range strings.Split(test.cell, ",") {
-						findings[0].Evidence = append(findings[0].Evidence, Ref{ref.Sheet, a})
-					}
-				} else {
-					for _, rule := range Rules {
-						findings = append(findings, Finding{Rule: rule.ID, Outcome: "ok", Explanation: "fixture", Evidence: []Ref{ref}})
-					}
-					findings[0].Outcome = "error"
-					findings[0].Action = "Уточните базу"
+				edit := map[string]any{"outcome": tc.outcome, "explanation": "Проверено", "next_action": "Уточните"}
+				if tc.injected != nil {
+					edit["evidence"] = tc.injected
 				}
-				var payload any = findings
-				if len(findings) > 1 {
-					payload = keyedTestChecks(findings)
+				if tc.name == "inline" {
+					edit["explanation"] = "Смотрите B9"
 				}
-				body, _ := json.Marshal(map[string]any{"checks": payload})
-				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(body)}}}})
+				data, _ := json.Marshal(map[string]any{"baseline": edit})
+				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(data)}}}})
 			}))
 			defer srv.Close()
-			report, err := (Model{Model: "qwen3.8:27b", BaseURL: srv.URL + "/v1"}).Finance(context.Background(), domain.Card{}, book)
-			want := test.outcome
-			if test.cell == "B8,B9" {
-				want = "missing"
+			fs := []Finding{{Rule: "baseline", Outcome: "error", Evidence: slices.Clone(tc.refs)}}
+			err := (Model{Model: "qwen3.8:27b", BaseURL: srv.URL + "/v1"}).recheck(t.Context(), domain.Card{}, book, fs)
+			if !slices.Equal(fs[0].Evidence, tc.refs) || (tc.want == "") != (err != nil) || err == nil && fs[0].Outcome != tc.want {
+				t.Fatal(err, fs)
 			}
-			if test.valid != (err == nil) || test.valid && (report.Checks[0].Outcome != want || (report.Status == "verified" && want != "ok")) {
-				t.Fatalf("invalid review: %+v %v", report, err)
+			if err != nil && (err.(*Problem).Code != "llm_invalid_recheck" || err.(*Problem).Temporary) {
+				t.Fatal(err)
 			}
 		})
 	}
@@ -104,7 +103,7 @@ func keyedTestChecks(fs []Finding) map[string]Finding {
 	return out
 }
 func TestRuleKeys(t *testing.T) {
-	b, _ := json.Marshal(qwenFormat(Book{}, false, false))
+	b, _ := json.Marshal(qwenFormat(Book{}, false))
 	for _, r := range Rules {
 		if !strings.Contains(string(b), r.ID) {
 			t.Fatal(r.ID)
@@ -152,7 +151,7 @@ func TestInvalidScopedReplyStopsAfterOneRepair(t *testing.T) {
 	}
 }
 
-func TestRecheckNewEvidenceOfUnmeasuredForecast(t *testing.T) {
+func TestRecheckPreservesUnmeasuredForecastSources(t *testing.T) {
 	b := matrixFixture([3]string{"Фактический эффект", "руб.", "5"})
 	note := Ref{"Отчёт", "K19"}
 	other := Ref{"Отчёт", "B7"}
@@ -170,8 +169,7 @@ func TestRecheckNewEvidenceOfUnmeasuredForecast(t *testing.T) {
 		}
 		body := map[string]any{"checks": keyedTestChecks(fs)}
 		if calls == 2 {
-			f.Evidence = []Ref{note, b.Cells[0].Ref}
-			body["checks"] = []Finding{f}
+			body = map[string]any{"presentation": map[string]string{"outcome": "missing", "explanation": "Нет фактического замера.", "next_action": "Укажите замер"}}
 		}
 		data, _ := json.Marshal(body)
 		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(data)}}}})
@@ -181,4 +179,10 @@ func TestRecheckNewEvidenceOfUnmeasuredForecast(t *testing.T) {
 	if err != nil || calls != 2 || report.Status != "insufficient_data" || report.AutoReturned {
 		t.Fatal(err, calls, report.Status)
 	}
+	for _, f := range report.Checks {
+		if f.Rule == "presentation" && f.Outcome == "missing" && slices.Equal(f.Evidence, []Ref{note, other}) {
+			return
+		}
+	}
+	t.Fatal("original references lost")
 }

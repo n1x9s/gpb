@@ -70,12 +70,18 @@ func (s Initiatives) Edit(ctx context.Context, r domain.Request, id string, in d
 			}
 		}
 		if in.ReviewerID != nil {
+			if c.ReviewerID != "" && *in.ReviewerID != c.ReviewerID {
+				return empty, domain.NewError(domain.Conflict, "role_transfer_required", "Для передачи назначенной роли укажите получателя и причину.")
+			}
 			if *in.ReviewerID == c.Owner {
 				return empty, domain.NewError(domain.Unprocessable, "self_review_forbidden", "Автор не может быть валидатором своей инициативы.")
 			}
 			c.ReviewerID = *in.ReviewerID
 		}
 		if in.ExecutorID != nil {
+			if c.ExecutorID != "" && *in.ExecutorID != c.ExecutorID {
+				return empty, domain.NewError(domain.Conflict, "role_transfer_required", "Для передачи назначенной роли укажите получателя и причину.")
+			}
 			c.ExecutorID = *in.ExecutorID
 		}
 		if err = c.Validate(); err != nil {

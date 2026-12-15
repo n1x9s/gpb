@@ -342,6 +342,62 @@ paths:
                 $ref: '#/components/schemas/Accepted'
         default:
           $ref: '#/components/responses/Error'
+  /initiatives/{id}/role-transfers:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      summary: История передачи назначенных ролей инициативы
+      description: Показаны передачи существующих назначений; первое назначение не считается передачей.
+      responses:
+        '200':
+          description: Элементы от новых к старым.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RoleTransfer'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      summary: Передать назначенную роль другому участнику
+      description: Локальная демо-политика; не утверждённая банковская матрица. Автор/admin, с причиной и проверкой ревизии.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, target_id, reason, expected_revision]
+              properties:
+                role:
+                  type: string
+                  enum: [validator, executor]
+                target_id:
+                  type: string
+                reason:
+                  type: string
+                  maxLength: 1000
+                expected_revision:
+                  type: integer
+      responses:
+        '200':
+          description: Идентификатор инициативы и новая ревизия.
+        default:
+          $ref: '#/components/responses/Error'
   /initiatives/{id}/messages:
     parameters:
     - name: id
@@ -832,6 +888,19 @@ components:
           - reviewer
           - manager
           - admin
+    RoleTransfer:
+      type: object
+      required: [id, role, from_id, to_id, reason, actor, revision, created_at]
+      properties:
+        id: {type: integer}
+        role: {type: string, enum: [validator, executor]}
+        from_id: {type: string}
+        to_id: {type: string}
+        reason: {type: string}
+        actor: {type: string}
+        version_id: {type: string, format: uuid, nullable: true}
+        revision: {type: integer}
+        created_at: {type: string, format: date-time}
     CardInput:
       type: object
       properties:

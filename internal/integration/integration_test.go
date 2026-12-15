@@ -169,7 +169,8 @@ func TestExecutorAssignmentIsStoredAuditedAndGrantsNoRights(t *testing.T) {
 	}
 	h.json(403, "PATCH", "/initiatives/"+id, "other", "", object{"expected_revision": card["revision"], "title": "Чужая правка"})
 	h.json(422, "PATCH", "/initiatives/"+id, "ann", "", object{"expected_revision": card["revision"], "executor_id": "missing-user"})
-	h.json(200, "PATCH", "/initiatives/"+id, "ann", "", object{"expected_revision": card["revision"], "executor_id": "rev"})
+	h.json(409, "PATCH", "/initiatives/"+id, "ann", "", object{"expected_revision": card["revision"], "executor_id": "rev"})
+	h.json(200, "POST", "/initiatives/"+id+"/role-transfers", "ann", "", object{"expected_revision": card["revision"], "role": "executor", "target_id": "rev", "reason": "Передача работы"})
 	card = h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
 	if card["executor_id"] != "rev" {
 		t.Fatal(card)
@@ -190,7 +191,50 @@ func TestExecutorAssignmentIsStoredAuditedAndGrantsNoRights(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0] != [2]string{"", "other"} || got[1] != [2]string{"other", "rev"} {
+	if len(got) != 1 || got[0] != [2]string{"", "other"} {
+		t.Fatal(got)
+	}
+	transfers := h.json(200, "GET", "/initiatives/"+id+"/role-transfers", "ann", "", nil)["items"].([]any)
+	if len(transfers) != 1 || transfers[0].(object)["from_id"] != "other" || transfers[0].(object)["to_id"] != "rev" || transfers[0].(object)["reason"] != "Передача работы" {
+		t.Fatal(transfers)
+	}
+}
+
+func TestRoleTransferRightsRevisionAndClarification(t *testing.T) {
+	h := newIntegration(t)
+	h.pipeline.Precheck = readyPrecheck{}
+	h.pipeline.ManualReviewWithoutAI = true
+	id := h.create("Передача проверки")
+	card := h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	url := "/initiatives/" + id + "/role-transfers"
+	base := object{"role": "validator", "target_id": "rev2", "reason": "Замена проверяющего", "expected_revision": card["revision"]}
+	h.json(403, "POST", url, "rev", "", base)
+	h.json(422, "POST", url, "ann", "", object{"role": "validator", "target_id": "other", "reason": "Причина", "expected_revision": card["revision"]})
+	h.json(422, "POST", url, "ann", "", object{"role": "validator", "target_id": "rev2", "reason": "  ", "expected_revision": card["revision"]})
+	h.json(409, "PATCH", "/initiatives/"+id, "ann", "", object{"reviewer_id": "rev2", "expected_revision": card["revision"]})
+	h.json(409, "POST", url, "ann", "", object{"role": "executor", "target_id": "other", "reason": "Причина", "expected_revision": card["revision"]})
+	h.json(200, "POST", url, "ann", "transfer-key", base)
+	h.json(200, "POST", url, "ann", "transfer-key", base)
+	h.json(409, "POST", url, "ann", "", base)
+	card = h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	if card["reviewer_id"] != "rev2" {
+		t.Fatal(card)
+	}
+	items := h.json(200, "GET", url, "ann", "", nil)["items"].([]any)
+	if len(items) != 1 || items[0].(object)["from_id"] != "rev" || items[0].(object)["to_id"] != "rev2" {
+		t.Fatal(items)
+	}
+	up := h.upload(202, id, "verified.xlsx", "")
+	for i := 0; i < 2; i++ {
+		if worked, err := h.worker.Next(context.Background()); !worked || err != nil {
+			t.Fatalf("worker: %v %v", worked, err)
+		}
+	}
+	card = h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	h.json(201, "POST", "/initiatives/"+id+"/reviews", "rev2", "", object{"version_id": up["version_id"], "task_id": up["task_id"], "expected_revision": card["revision"], "decision": "changes_requested", "comment": "Уточните данные", "review_mode": "manual_without_ai"})
+	card = h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	h.json(409, "POST", url, "ann", "", object{"role": "validator", "target_id": "rev", "reason": "Замена", "expected_revision": card["revision"]})
+	if got := h.json(200, "GET", "/initiatives/"+id, "ann", "", nil); got["reviewer_id"] != "rev2" {
 		t.Fatal(got)
 	}
 }

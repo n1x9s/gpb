@@ -36,6 +36,7 @@ type Tx interface {
 	SeedCard(ctx context.Context, externalID string, card domain.Card) error
 	LockCard(ctx context.Context, id string) (domain.Initiative, error)
 	UpdateCard(ctx context.Context, card domain.Card) error
+	HasHumanClarification(ctx context.Context, initiative string) (bool, error)
 	InsertMessage(ctx context.Context, initiative, version, actor, text string) (domain.Message, error)
 	SetCurrentRun(ctx context.Context, initiative, run string) error
 

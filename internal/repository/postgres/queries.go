@@ -34,6 +34,7 @@ type Catalog interface {
 	Detail(ctx context.Context, id, user string, allDrafts bool) (*domain.CardDetail, error)
 	History(ctx context.Context, id, user string, allDrafts bool, page domain.Page) ([]domain.VersionHistory, error)
 	Messages(ctx context.Context, initiative string, page domain.Page) ([]domain.Message, error)
+	RoleTransfers(ctx context.Context, initiative string, page domain.Page) ([]domain.RoleTransfer, error)
 	Analytics(ctx context.Context, filter domain.Filter) (*domain.Analytics, error)
 }
 

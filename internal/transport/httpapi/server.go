@@ -62,6 +62,8 @@ func (s *Server) Handler() http.Handler {
 	bind("GET /api/v1/initiatives/{id}/history", s.history)
 	bind("GET /api/v1/initiatives/{id}/messages", s.messages)
 	bind("POST /api/v1/initiatives/{id}/messages", s.addMessage)
+	bind("GET /api/v1/initiatives/{id}/role-transfers", s.roleTransfers)
+	bind("POST /api/v1/initiatives/{id}/role-transfers", s.transferRole)
 	bind("GET /api/v1/file-versions/{id}", s.version)
 	bind("GET /api/v1/file-versions/{id}/download", s.download)
 	bind("POST /api/v1/file-versions/{id}/tasks", s.rerun)

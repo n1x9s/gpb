@@ -409,3 +409,31 @@ func (s matrixSeries) cashScenario(index map[Ref]Cell) []Finding {
 	}
 	return []Finding{f}
 }
+
+// A model-supplied currency must never turn a period, score, rate or
+// headcount into a monetary total. Check both table orientations.
+func nonMonetaryValue(index map[Ref]Cell, ref Ref) bool {
+	x, y, err := excelize.CellNameToCoordinates(ref.Cell)
+	if err != nil {
+		return false
+	}
+	for _, step := range [][2]int{{1, 0}, {0, 1}} {
+		for j := 1; j <= 64; j++ {
+			addr, err := excelize.CoordinatesToCellName(x-j*step[0], y-j*step[1])
+			if err != nil {
+				break
+			}
+			c := index[Ref{ref.Sheet, addr}]
+			if c.Number != "" {
+				continue
+			}
+			if c.Formula == "" && c.Fault == "" {
+				if dim, _ := matrixUnit(c.Value); dim != "" && dim != "money" {
+					return true
+				}
+			}
+			break
+		}
+	}
+	return false
+}

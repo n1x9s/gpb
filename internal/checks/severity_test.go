@@ -125,3 +125,14 @@ func TestAnnualPeriods(t *testing.T) {
 		t.Fatal(f)
 	}
 }
+
+func TestMetricIsNotRubles(t *testing.T) {
+	for _, unit := range []string{"мес.", "коэф.", "баллы", "%", "ПШЕ", "руб./ч", "руб."} {
+		b := matrixFixture([3]string{"Показатель", unit, "6"})
+		ref := b.Cells[2].Ref
+		f, err := Assess(domain.Card{}, b, rulesOK(ref), &AmountSource{Ref: ref, Unit: "rub", Period: "other", Kind: "forecast"})
+		if err != nil || f.Status != "verified" || (f.Amount != nil) != (unit == "руб.") {
+			t.Fatal(unit, err, f.Amount)
+		}
+	}
+}

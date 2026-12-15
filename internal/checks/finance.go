@@ -219,6 +219,9 @@ func Assess(card domain.Card, book Book, findings []Finding, source *AmountSourc
 			res.Checks = append(res.Checks, Finding{Rule: "excel_error", Outcome: "error", Pages: "10–11", Explanation: "Excel вернул " + cell.Fault + " в " + cell.Ref.String() + ".", Evidence: []Ref{cell.Ref}, Action: "Исправьте формулу и её исходные данные."})
 		}
 	}
+	if source != nil && index[source.Ref].Number != "" && nonMonetaryValue(index, source.Ref) {
+		source, parts = nil, nil
+	}
 	if source != nil {
 		c, ok := index[source.Ref]
 		if !ok {

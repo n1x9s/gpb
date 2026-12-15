@@ -163,6 +163,7 @@ func (m Model) financeAttempt(ctx context.Context, card domain.Card, book Book, 
 		if err = m.recheck(ctx, card, workbook, book, answer.Checks); err != nil {
 			return Finance{}, err
 		}
+		classifyMeasurementGaps(answer.Checks, gaps)
 		report, err = Assess(card, book, answer.Checks, answer.Amount, answer.Components...)
 	}
 	if err == nil && format != nil {

@@ -151,3 +151,34 @@ func TestInvalidScopedReplyStopsAfterOneRepair(t *testing.T) {
 		t.Fatal(calls, f)
 	}
 }
+
+func TestRecheckNewEvidenceOfUnmeasuredForecast(t *testing.T) {
+	b := matrixFixture([3]string{"Фактический эффект", "руб.", "5"})
+	note := Ref{"Отчёт", "K19"}
+	other := Ref{"Отчёт", "B7"}
+	b.Cells = append(b.Cells, Cell{Ref: note, Value: "Итог взят по прогнозу без замера"}, Cell{Ref: other, Value: "Период"})
+	b.PrecheckContext = json.RawMessage(`{}`)
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fs := rulesOK(b.Cells[2].Ref)
+		f := Finding{Rule: "presentation", Evidence: []Ref{note, other}, Outcome: "error", Explanation: "Проверьте основание", Action: "Подтвердите замер"}
+		for i := range fs {
+			if fs[i].Rule == f.Rule {
+				fs[i] = f
+			}
+		}
+		body := map[string]any{"checks": keyedTestChecks(fs)}
+		if calls == 2 {
+			f.Evidence = []Ref{note, b.Cells[0].Ref}
+			body["checks"] = []Finding{f}
+		}
+		data, _ := json.Marshal(body)
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(data)}}}})
+	}))
+	defer server.Close()
+	report, err := (Model{Model: "qwen3.8:27b", BaseURL: server.URL + "/v1"}).Finance(t.Context(), domain.Card{}, b)
+	if err != nil || calls != 2 || report.Status != "insufficient_data" || report.AutoReturned {
+		t.Fatal(err, calls, report.Status)
+	}
+}

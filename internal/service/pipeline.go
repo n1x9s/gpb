@@ -14,12 +14,13 @@ import (
 )
 
 type Pipeline struct {
-	Repo        postgres.Pipeline
-	Archive     storage.Archive
-	Analyzer    checks.Analyzer
-	Precheck    checks.PrecheckRunner
-	ModelName   string
-	MaxAttempts int
+	Repo                  postgres.Pipeline
+	Archive               storage.Archive
+	Analyzer              checks.Analyzer
+	Precheck              checks.PrecheckRunner
+	ModelName             string
+	MaxAttempts           int
+	ManualReviewWithoutAI bool
 }
 
 type StepResult struct {
@@ -136,7 +137,11 @@ func (p *Pipeline) Finish(ctx context.Context, j domain.Job, result StepResult, 
 			switch pr.Status {
 			case "ready_for_ai":
 				output = pr.Public
-				status, next = "queued", "novelty"
+				if p.ManualReviewWithoutAI {
+					status, next = "waiting_manual_review", "manual_review"
+				} else {
+					status, next = "queued", "novelty"
+				}
 			case "needs_clarification":
 				output = pr.Public
 				if err := tx.WaitClarification(ctx, j.ID); err != nil {

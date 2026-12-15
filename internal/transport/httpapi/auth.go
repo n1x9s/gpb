@@ -44,13 +44,24 @@ func (s *Server) authenticated(h route) http.HandlerFunc {
 		}
 		w.Header().Set("X-Request-ID", id)
 		r.Header.Set("X-Request-ID", id)
-		name, password, _ := r.BasicAuth()
-		record, ok := s.users[name]
-		hash := sha256.Sum256([]byte(password))
-		if subtle.ConstantTimeCompare(record.hash[:], hash[:]) != 1 || !ok {
-			w.Header().Set("WWW-Authenticate", `Basic realm="gpb-registry", charset="UTF-8"`)
-			writeErr(w, domain.NewError(domain.Unauthorized, "unauthorized", "Введите учётные данные."), id)
-			return
+		user, sessionOK := s.sessionUser(r)
+		if sessionOK && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			if !s.validCSRF(r) || !sameOrigin(r) {
+				writeErr(w, domain.NewError(domain.Forbidden, "csrf_invalid", "Не удалось подтвердить запрос."), id)
+				return
+			}
+		}
+		if !sessionOK {
+			name, password, _ := r.BasicAuth()
+			record, ok := s.users[name]
+			hash := sha256.Sum256([]byte(password))
+			if subtle.ConstantTimeCompare(record.hash[:], hash[:]) == 1 && ok {
+				user = record.user
+			} else {
+				w.Header().Set("WWW-Authenticate", `Basic realm="gpb-registry", charset="UTF-8"`)
+				writeErr(w, domain.NewError(domain.Unauthorized, "unauthorized", "Введите учётные данные."), id)
+				return
+			}
 		}
 		if v := r.PathValue("id"); v != "" && !domain.ValidID(v) {
 			writeErr(w, domain.ErrNotFound, id)
@@ -60,7 +71,7 @@ func (s *Server) authenticated(h route) http.HandlerFunc {
 			writeErr(w, domain.NewError(domain.Invalid, "invalid_key", "Слишком длинный Idempotency-Key."), id)
 			return
 		}
-		if err := h(w, r, record.user); err != nil {
+		if err := h(w, r, user); err != nil {
 			writeErr(w, err, id)
 		}
 	}

@@ -38,20 +38,23 @@ type Initiative struct {
 type EditCard struct {
 	Title, Description, Department, Stage, Process *string
 	ExpectedOutcome                                *string `json:"expected_outcome"`
+	ReviewerID                                     *string `json:"reviewer_id"`
 	Revision                                       *int64  `json:"expected_revision"`
 }
 
 type Review struct {
-	Version  string `json:"version_id"`
-	Run      string `json:"task_id"`
-	Result   string `json:"result_id"`
-	Decision string `json:"decision"`
-	Comment  string `json:"comment"`
-	Revision *int64 `json:"expected_revision"`
+	Version    string `json:"version_id"`
+	Run        string `json:"task_id"`
+	Result     string `json:"result_id"`
+	Decision   string `json:"decision"`
+	Comment    string `json:"comment"`
+	Revision   *int64 `json:"expected_revision"`
+	ReviewMode string `json:"review_mode,omitempty"`
 }
 
 type Filter struct {
 	Search, Department, Stage, Validation, Novelty string
+	Participation, Actor                           string
 	From, Until                                    *time.Time
 }
 

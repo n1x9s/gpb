@@ -2,28 +2,34 @@ export class ApiError extends Error {
   constructor(message:string, public readonly status:number, public readonly code:string, public readonly requestId?:string){ super(message); }
 }
 export type User = {id:string;role:'author'|'reviewer'|'manager'|'admin'};
-export type CardInput = {title:string;description:string;department:string;stage:string;process:string;expected_outcome:string};
-export type Card = CardInput & {id:string;created_by:string;revision:number;current_version_id:string|null;current_task_id:string|null;processing_status:string|null;current_step?:string|null;validation_status:string|null;validation_task_id:string|null;current_finance_status:string|null;novelty_status:string|null; finance?:Finance|null;novelty?:Novelty|null;amount?:Money|null;versions?:Array<{id:string;version_no:number|null;publication_status:string}>};
+export type CardInput = {title:string;description:string;department:string;stage:string;process:string;expected_outcome:string;reviewer_id?:string};
+export type Card = CardInput & {id:string;created_by:string;revision:number;snapshot_current?:boolean|null;current_version_id:string|null;current_task_id:string|null;processing_status:string|null;current_step?:string|null;validation_status:string|null;validation_task_id:string|null;current_finance_status:string|null;novelty_status:string|null; finance?:Finance|null;novelty?:Novelty|null;amount?:Money|null;versions?:Array<{id:string;version_no:number|null;publication_status:string}>};
 export type Money = {kopecks:number;unit:string;period:string;kind:string;sheet?:string;cell?:string};
 export type Finance = {status:string;source?:string;label?:string;method?:string;amount?:Money|null;checks?:Array<{finding_id:string;rule:string;outcome:string;explanation:string;next_action?:string;evidence?:Array<{sheet:string;cell:string}>}>};
 export type Novelty = {status:string;source?:string;matches?:Array<{initiative_id:string;title:string;reason:string}>};
-export type Task = {task_id:string;version_id:string;initiative_id:string;processing_status:'queued'|'running'|'waiting_clarification'|'completed'|'failed';step:string;attempt:number;result_id?:string|null;finance?:Finance|null;novelty?:Novelty|null;error_code?:string|null;error_message?:string|null;block_reason?:string|null};
-export type HistoryVersion = {version_id:string;version_no:number|null;filename:string;publication_status:string;tasks:Array<{task_id:string;status:string;step:string;attempt?:number|null;finance?:Finance|null;novelty?:Novelty|null;error_code?:string|null;block_reason?:string|null}>;reviews:Array<{id:string;run_id?:string;decision:string;comment:string;reviewer_id:string}>};
+export type Task = {task_id:string;version_id:string;initiative_id:string;processing_status:'queued'|'running'|'waiting_clarification'|'waiting_manual_review'|'manual_reviewed'|'completed'|'failed';step:string;attempt:number;result_id?:string|null;finance?:Finance|null;novelty?:Novelty|null;error_code?:string|null;error_message?:string|null;block_reason?:string|null};
+export type HistoryVersion = {version_id:string;version_no:number|null;filename:string;publication_status:string;tasks:Array<{task_id:string;status:string;step:string;attempt?:number|null;finance?:Finance|null;novelty?:Novelty|null;error_code?:string|null;block_reason?:string|null}>;reviews:Array<{id:string;run_id?:string;decision:string;comment:string;reviewer_id:string;review_mode?:string}>};
 export type Analytics = {total:number;counts:Array<{status:string;department:string;stage:string;initiatives:number}>;effects:Array<{status:string;department:string;kind:string;period:string;initiatives:number;total_kopecks:number|string}>;without_amount:number;monthly:Array<{month:string;initiatives:number}>};
 export type Accepted = {task_id:string;version_id?:string;initiative_id?:string;processing_status:string;status_url?:string;context_version?:string};
 function basic(login:string,password:string):string {const bytes=new TextEncoder().encode(`${login}:${password}`);return `Basic ${btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''))}`;}
 export class ApiClient {
   private authorization:string;
+  private csrfToken:string|null=null;
+  private cookieMode=false;
   constructor(login:string,password:string,private onUnauthorized:()=>void=()=>{}){this.authorization=basic(login,password)}
-  clear(){this.authorization=''}
+  clear(){this.authorization='';this.csrfToken=null}
+  static cookie(token:string,onUnauthorized:()=>void=()=>{}){const c=new ApiClient('','',onUnauthorized);c.authorization='';c.cookieMode=true;c.csrfToken=token;return c}
+  static async session(method:'GET'|'POST',login='',password=''):Promise<{user:User;csrf_token:string}>{const headers=new Headers();if(method==='POST')headers.set('Authorization',basic(login,password));let response:Response;try{response=await fetch('/api/v1/session',{method,headers,credentials:'same-origin',redirect:'error'})}catch{throw new ApiError('Нет связи с сервером.',0,'network_error')}if(!response.ok){let data:{message?:string;code?:string}={};try{data=await response.json()}catch{}throw new ApiError(data.message||`Ошибка сервера (${response.status}).`,response.status,data.code||'http_error')}const data=await response.json();if(!data||typeof data.csrf_token!=='string'||!data.csrf_token||!data.user||typeof data.user.id!=='string'||typeof data.user.role!=='string')throw new Error('Сервер вернул некорректную сессию.');return data}
+  async endSession(){await this.request('/api/v1/session',{method:'DELETE'});this.clear()}
   async request<T>(path:string, init:RequestInit={}, key?:string, binary=false):Promise<T> {
     const url=new URL(path,window.location.origin); if(!path.startsWith('/api/v1/')||path.includes('\\')||url.origin!==window.location.origin||!url.pathname.startsWith('/api/v1/')) throw new Error('Недопустимый адрес API.');
-    const headers=new Headers(init.headers);headers.set('Authorization',this.authorization);if(key) headers.set('Idempotency-Key',key);
-    let response:Response;try{response=await fetch(path,{...init,headers,credentials:'omit',redirect:'error'});}catch{throw new ApiError('Нет связи с сервером. Результат операции может быть неизвестен; повторите с теми же данными.',0,'network_error')}
+    const headers=new Headers(init.headers);if(this.cookieMode){if(!['GET','HEAD','OPTIONS'].includes((init.method||'GET').toUpperCase())&&this.csrfToken)headers.set('X-CSRF-Token',this.csrfToken)}else headers.set('Authorization',this.authorization);if(key) headers.set('Idempotency-Key',key);
+    let response:Response;try{response=await fetch(path,{...init,headers,credentials:this.cookieMode?'same-origin':'omit',redirect:'error'});}catch{throw new ApiError('Нет связи с сервером. Результат операции может быть неизвестен; повторите с теми же данными.',0,'network_error')}
     if(!response.ok){let data:{message?:string;code?:string;request_id?:string}={};try{data=await response.json()}catch{/* server or proxy returned non-JSON */}if(response.status===401)this.onUnauthorized();throw new ApiError(data.message||`Ошибка сервера (${response.status}).`,response.status,data.code||'http_error',data.request_id)}
     return (binary?await response.blob():await response.json()) as T;
   }
   me(){return this.request<User>('/api/v1/me')}
+  validators(){return this.request<{items:Array<{id:string;role:string}>}>('/api/v1/validators')}
   list(query:URLSearchParams){return this.request<{items:Card[];total:number}>('/api/v1/initiatives?'+query)}
   detail(id:string){return this.request<Card>('/api/v1/initiatives/'+encodeURIComponent(id))}
   history(id:string,offset:number){return this.request<{versions:HistoryVersion[]}>(`/api/v1/initiatives/${encodeURIComponent(id)}/history?limit=20&offset=${offset}`)}

@@ -27,6 +27,9 @@ func (s Initiatives) Create(ctx context.Context, r domain.Request, c domain.Card
 	if r.User.Role == domain.Manager {
 		return empty, domain.ErrForbidden
 	}
+	if c.ReviewerID == r.User.ID {
+		return empty, domain.NewError(domain.Unprocessable, "self_review_forbidden", "Автор не может быть валидатором своей инициативы.")
+	}
 	return command(ctx, s.Repo, r, c, func(tx postgres.Tx) (domain.EditResult, error) {
 		id, err := tx.CreateCard(ctx, c, r.User.ID)
 		if err != nil {
@@ -56,6 +59,12 @@ func (s Initiatives) Edit(ctx context.Context, r domain.Request, id string, in d
 			if p.src != nil {
 				*p.dst = *p.src
 			}
+		}
+		if in.ReviewerID != nil {
+			if *in.ReviewerID == c.Owner {
+				return empty, domain.NewError(domain.Unprocessable, "self_review_forbidden", "Автор не может быть валидатором своей инициативы.")
+			}
+			c.ReviewerID = *in.ReviewerID
 		}
 		if err = c.Validate(); err != nil {
 			return empty, domain.NewError(domain.Unprocessable, "invalid_card", err.Error())

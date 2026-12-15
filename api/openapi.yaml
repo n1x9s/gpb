@@ -38,6 +38,52 @@ paths:
                 $ref: '#/components/schemas/User'
         default:
           $ref: '#/components/responses/Error'
+  /session:
+    post:
+      summary: Войти и создать локальную сессию
+      description: HTTP Basic при входе; HttpOnly SameSite cookie и CSRF-токен действуют восемь часов в одном процессе API.
+      responses:
+        '200':
+          description: Пользователь и csrf_token. Cookie передаётся через Set-Cookie.
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      summary: Восстановить активную cookie-сессию и получить csrf_token
+      responses:
+        '200':
+          description: Пользователь и csrf_token.
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      summary: Выйти из локальной сессии
+      parameters:
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Сессия удалена.
+        default:
+          $ref: '#/components/responses/Error'
+  /validators:
+    get:
+      summary: Доступные для назначения валидаторы
+      responses:
+        '200':
+          description: Логины пользователей с правом проверки
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+        default:
+          $ref: '#/components/responses/Error'
   /initiatives:
     post:
       summary: Создать инициативу
@@ -73,6 +119,12 @@ paths:
     get:
       summary: Получить реестр
       parameters:
+      - name: participation
+        in: query
+        description: Только мои инициативы как автора или назначенного валидатора.
+        schema:
+          type: string
+          enum: [author, reviewer]
       - name: q
         in: query
         schema:
@@ -719,6 +771,9 @@ components:
           type: string
         expected_outcome:
           type: string
+        reviewer_id:
+          type: string
+          description: Логин назначенного валидатора; пустая строка означает, что он не выбран.
       required:
       - title
       - description
@@ -745,6 +800,9 @@ components:
           type: string
         expected_outcome:
           type: string
+        reviewer_id:
+          type: string
+          description: Логин валидатора; пустая строка снимает назначение.
         expected_revision:
           type: integer
       required:
@@ -776,6 +834,8 @@ components:
           type: string
         created_by:
           type: string
+        reviewer_id:
+          type: string
         source:
           type: string
           enum:
@@ -803,6 +863,8 @@ components:
           - queued
           - running
           - waiting_clarification
+          - waiting_manual_review
+          - manual_reviewed
           - completed
           - failed
           nullable: true
@@ -1016,6 +1078,8 @@ components:
           - queued
           - running
           - waiting_clarification
+          - waiting_manual_review
+          - manual_reviewed
           - completed
           - failed
         step:
@@ -1025,6 +1089,7 @@ components:
           - precheck
           - novelty
           - finance
+          - manual_review
           - done
         attempt:
           type: integer
@@ -1087,6 +1152,8 @@ components:
           - queued
           - running
           - waiting_clarification
+          - waiting_manual_review
+          - manual_reviewed
           - completed
           - failed
         publication_status:
@@ -1098,6 +1165,7 @@ components:
           - precheck
           - novelty
           - finance
+          - manual_review
           - done
         status_url:
           type: string
@@ -1232,6 +1300,10 @@ components:
           - changes_requested
         comment:
           type: string
+        review_mode:
+          type: string
+          enum: [ai, manual_without_ai]
+          description: Для ручного решения после precheck передать manual_without_ai; без поля используется существующий AI-путь.
         result_id:
           type: string
           format: uuid

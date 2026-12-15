@@ -40,7 +40,7 @@ var _ Catalog = (*Store)(nil)
 
 func (s *Store) List(ctx context.Context, f domain.Filter, p domain.Page) (*domain.RegistryPage, error) {
 	var data *domain.RegistryPage
-	err := s.pool.QueryRow(ctx, filteredRegistry+listSQL, append(params(f), p.Limit, p.Offset)...).Scan(&data)
+	err := s.pool.QueryRow(ctx, filteredRegistry+listSQL, append(params(f), p.Limit, p.Offset, f.Participation, f.Actor)...).Scan(&data)
 	return data, translate(err)
 }
 

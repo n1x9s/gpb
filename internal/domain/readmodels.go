@@ -17,6 +17,7 @@ type RegistryCard struct {
 	Process              string          `json:"process"`
 	ExpectedOutcome      string          `json:"expected_outcome"`
 	CreatedBy            string          `json:"created_by"`
+	ReviewerID           string          `json:"reviewer_id"`
 	Source               string          `json:"source"`
 	Revision             int64           `json:"revision"`
 	CurrentVersionID     *string         `json:"current_version_id"`
@@ -101,6 +102,7 @@ type PreviousReview struct {
 	Decision     string    `json:"decision"`
 	Comment      string    `json:"comment"`
 	ReviewerID   string    `json:"reviewer_id"`
+	ReviewMode   string    `json:"review_mode"`
 	Revision     int64     `json:"revision"`
 	CreatedAt    time.Time `json:"created_at"`
 }

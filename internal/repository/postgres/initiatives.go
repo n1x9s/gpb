@@ -8,8 +8,8 @@ import (
 
 func (q *transaction) CreateCard(ctx context.Context, c domain.Card, owner string) (string, error) {
 	var id string
-	err := q.tx.QueryRow(ctx, `INSERT INTO initiatives(title,description,department,stage,process,expected_outcome,created_by)
- VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id::text`, c.Title, c.Description, c.Department, c.Stage, c.Process, c.ExpectedOutcome, owner).Scan(&id)
+	err := q.tx.QueryRow(ctx, `INSERT INTO initiatives(title,description,department,stage,process,expected_outcome,created_by,reviewer_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text`, c.Title, c.Description, c.Department, c.Stage, c.Process, c.ExpectedOutcome, owner, c.ReviewerID).Scan(&id)
 	return id, err
 }
 
@@ -22,12 +22,12 @@ func (q *transaction) SeedCard(ctx context.Context, external string, c domain.Ca
 func (q *transaction) LockCard(ctx context.Context, id string) (domain.Initiative, error) {
 	var c domain.Initiative
 	err := q.tx.QueryRow(ctx, `SELECT id::text,title,description,department,stage,process,expected_outcome,created_by,
- coalesce(current_version_id::text,''),coalesce(current_task_id::text,''),revision FROM initiatives WHERE id=$1 FOR UPDATE`, id).Scan(&c.ID, &c.Title, &c.Description, &c.Department, &c.Stage, &c.Process, &c.ExpectedOutcome, &c.Owner, &c.Version, &c.Run, &c.Revision)
+ coalesce(current_version_id::text,''),coalesce(current_task_id::text,''),revision,reviewer_id FROM initiatives WHERE id=$1 FOR UPDATE`, id).Scan(&c.ID, &c.Title, &c.Description, &c.Department, &c.Stage, &c.Process, &c.ExpectedOutcome, &c.Owner, &c.Version, &c.Run, &c.Revision, &c.ReviewerID)
 	return c, translate(err)
 }
 
 func (q *transaction) UpdateCard(ctx context.Context, c domain.Card) error {
-	_, err := q.tx.Exec(ctx, `UPDATE initiatives SET title=$2,description=$3,department=$4,stage=$5,process=$6,expected_outcome=$7,revision=revision+1,updated_at=now() WHERE id=$1`, c.ID, c.Title, c.Description, c.Department, c.Stage, c.Process, c.ExpectedOutcome)
+	_, err := q.tx.Exec(ctx, `UPDATE initiatives SET title=$2,description=$3,department=$4,stage=$5,process=$6,expected_outcome=$7,reviewer_id=$8,revision=revision+1,updated_at=now() WHERE id=$1`, c.ID, c.Title, c.Description, c.Department, c.Stage, c.Process, c.ExpectedOutcome, c.ReviewerID)
 	return err
 }
 

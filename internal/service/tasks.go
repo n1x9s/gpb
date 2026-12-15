@@ -97,6 +97,12 @@ func (s Tasks) Review(ctx context.Context, r domain.Request, id string, in domai
 	if in.Run == "" {
 		in.Run = in.Result
 	}
+	if in.ReviewMode == "" {
+		in.ReviewMode = "ai"
+	}
+	if in.ReviewMode != "ai" && in.ReviewMode != "manual_without_ai" {
+		return empty, domain.NewError(domain.Unprocessable, "invalid_review_mode", "Неизвестный режим решения.")
+	}
 	if in.Revision == nil || !domain.ValidID(in.Version) || !domain.ValidID(in.Run) || (in.Result != "" && in.Result != in.Run) || (in.Decision != "approved" && in.Decision != "changes_requested") || (in.Decision == "changes_requested" && strings.TrimSpace(in.Comment) == "") {
 		return empty, domain.NewError(domain.Unprocessable, "invalid_review", "Укажите версию, задачу, ревизию, решение и причину возврата на доработку.")
 	}
@@ -105,14 +111,20 @@ func (s Tasks) Review(ctx context.Context, r domain.Request, id string, in domai
 		if err != nil {
 			return empty, err
 		}
+		if c.Owner == r.User.ID {
+			return empty, domain.NewError(domain.Forbidden, "self_review_forbidden", "Автор не может проверять свою инициативу.")
+		}
+		if c.ReviewerID == "" || c.ReviewerID != r.User.ID {
+			return empty, domain.NewError(domain.Forbidden, "reviewer_not_assigned", "Решение доступно назначенному валидатору.")
+		}
 		if c.Version != in.Version || c.Run != in.Run || c.Revision != *in.Revision {
 			return empty, domain.ErrRevision
 		}
-		finished, err := tx.Completed(ctx, in.Run)
+		state, err := tx.LockRun(ctx, in.Run)
 		if err != nil {
 			return empty, err
 		}
-		if !finished {
+		if (in.ReviewMode == "manual_without_ai" && (state.Status != "waiting_manual_review" || state.Step != "manual_review")) || (in.ReviewMode == "ai" && state.Status != "completed") {
 			return empty, domain.NewError(domain.Conflict, "result_not_ready", "Дождитесь заключения по этой версии.")
 		}
 		runCard, precheckStatus, err := tx.RunReviewState(ctx, in.Run)
@@ -122,13 +134,18 @@ func (s Tasks) Review(ctx context.Context, r domain.Request, id string, in domai
 		if !sameCardSnapshot(runCard, c.Card) {
 			return empty, domain.NewError(domain.Conflict, "snapshot_stale", "Карточка изменилась после запуска проверки. Выполните новую проверку актуальной карточки.")
 		}
-		if precheckStatus != "" && precheckStatus != "ready_for_ai" {
+		if (in.ReviewMode == "manual_without_ai" && precheckStatus != "ready_for_ai") || (in.ReviewMode == "ai" && precheckStatus != "" && precheckStatus != "ready_for_ai") {
 			return empty, domain.NewError(domain.Conflict, "precheck_not_ready", "Предварительная проверка ещё не разрешает следующий этап.")
 		}
 		review, err := tx.InsertReview(ctx, c, in, r.User.ID)
 		if err != nil {
 			return empty, err
 		}
-		return domain.ReviewResult{ID: review, Revision: c.Revision + 1}, audit(ctx, tx, r, id, c.Version, c.Run, "review_recorded", "Сохранено решение проверяющего.", map[string]string{"decision": in.Decision, "review_id": review})
+		if in.ReviewMode == "manual_without_ai" {
+			if err := tx.Advance(ctx, in.Run, "done", "manual_reviewed"); err != nil {
+				return empty, err
+			}
+		}
+		return domain.ReviewResult{ID: review, Revision: c.Revision + 1}, audit(ctx, tx, r, id, c.Version, c.Run, "review_recorded", "Сохранено решение проверяющего.", map[string]string{"decision": in.Decision, "review_id": review, "review_mode": in.ReviewMode})
 	})
 }

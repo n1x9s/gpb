@@ -74,7 +74,7 @@ func newIntegration(t *testing.T) *integration {
 	if err = h.repo.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := httpapi.New(service.Initiatives{Repo: h.repo}, service.Files{Repo: h.repo, Archive: archive}, service.Tasks{Repo: h.repo}, h.repo.Ping, "ann:author:pw,other:author:pw,rev:reviewer:pw")
+	srv, err := httpapi.New(service.Initiatives{Repo: h.repo}, service.Files{Repo: h.repo, Archive: archive}, service.Tasks{Repo: h.repo}, h.repo.Ping, "ann:author:pw,other:author:pw,rev:reviewer:pw,rev2:reviewer:pw")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +149,67 @@ func (h *integration) mock(w http.ResponseWriter, r *http.Request) {
 
 type object = map[string]any
 
+type readyPrecheck struct{}
+
+func (readyPrecheck) Run(_ context.Context, in checks.PrecheckInput) (checks.PrecheckResult, error) {
+	public, _ := json.Marshal(map[string]any{"status": "ready_for_ai", "task_id": in.TaskID, "initiative_id": in.InitiativeID, "version_id": in.VersionID, "context_version": in.ContextVersion, "source_sha256": in.SourceSHA256, "questions": []any{}, "draft_selection": map[string]any{}, "rules_version": "test"})
+	return checks.PrecheckResult{Status: "ready_for_ai", Public: public, AIInput: json.RawMessage(`{"test":"synthetic"}`)}, nil
+}
+
+func TestAssignedManualReviewWithoutModel(t *testing.T) {
+	h := newIntegration(t)
+	h.pipeline.Precheck = readyPrecheck{}
+	h.pipeline.ManualReviewWithoutAI = true
+	validators := h.json(200, "GET", "/validators", "ann", "", nil)
+	if len(validators["items"].([]any)) != 2 {
+		t.Fatal(validators)
+	}
+	cardInput := object{"title": "Инициатива", "description": "Обработка документов", "department": "Операции", "stage": "pilot", "reviewer_id": "rev"}
+	h.json(422, "POST", "/initiatives", "rev", "", cardInput) // self-assignment
+	cardInput["reviewer_id"] = "other"
+	h.json(422, "POST", "/initiatives", "ann", "", cardInput) // no review capability
+	id := h.create("Ручное решение")
+	if list := h.json(200, "GET", "/initiatives?participation=author", "ann", "", nil); list["total"] != float64(1) {
+		t.Fatal(list)
+	}
+	if list := h.json(200, "GET", "/initiatives?participation=reviewer", "rev", "", nil); list["total"] != float64(1) {
+		t.Fatal(list)
+	}
+	if list := h.json(200, "GET", "/initiatives?participation=reviewer", "rev2", "", nil); list["total"] != float64(0) {
+		t.Fatal(list)
+	}
+	up := h.upload(202, id, "verified.xlsx", "")
+	for i := 0; i < 2; i++ {
+		if worked, err := h.worker.Next(context.Background()); !worked || err != nil {
+			t.Fatalf("worker: %v %v", worked, err)
+		}
+	}
+	run := up["task_id"].(string)
+	task := h.json(200, "GET", "/tasks/"+run, "rev", "", nil)
+	if task["processing_status"] != "waiting_manual_review" || task["step"] != "manual_review" || task["finance"] != nil || task["novelty"] != nil || h.calls.Load() != 0 {
+		t.Fatal(task)
+	}
+	card := h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	in := object{"version_id": card["current_version_id"], "task_id": run, "expected_revision": card["revision"], "decision": "approved", "review_mode": "manual_without_ai"}
+	h.json(403, "POST", "/initiatives/"+id+"/reviews", "rev2", "", in)
+	wrong := object{"version_id": card["current_version_id"], "task_id": run, "expected_revision": card["revision"], "decision": "approved"}
+	h.json(409, "POST", "/initiatives/"+id+"/reviews", "rev", "", wrong)
+	h.json(201, "POST", "/initiatives/"+id+"/reviews", "rev", "", in)
+	task = h.json(200, "GET", "/tasks/"+run, "rev", "", nil)
+	if task["processing_status"] != "manual_reviewed" || task["finance"] != nil || task["novelty"] != nil {
+		t.Fatal(task)
+	}
+	history := h.json(200, "GET", "/initiatives/"+id+"/history", "ann", "", nil)
+	reviews := history["versions"].([]any)[0].(object)["reviews"].([]any)
+	if len(reviews) != 1 || reviews[0].(object)["review_mode"] != "manual_without_ai" {
+		t.Fatal(history)
+	}
+	cardInput["reviewer_id"] = "rev2"
+	owned := h.json(201, "POST", "/initiatives", "rev", "", cardInput)
+	self := object{"version_id": up["version_id"], "task_id": run, "expected_revision": 0, "decision": "approved", "review_mode": "manual_without_ai"}
+	h.json(403, "POST", "/initiatives/"+owned["id"].(string)+"/reviews", "rev", "", self)
+}
+
 func (h *integration) request(want int, method, path, user, key, contentType string, body []byte) object {
 	h.t.Helper()
 	r := httptest.NewRequest(method, "/api/v1"+path, bytes.NewReader(body))
@@ -178,7 +239,7 @@ func (h *integration) json(want int, method, path, user, key string, in any) obj
 }
 func (h *integration) create(title string) string {
 	h.t.Helper()
-	out := h.json(201, "POST", "/initiatives", "ann", "", object{"title": title, "description": "Сокращение затрат на проверку документов подрядчиком.", "department": "Операции", "stage": "pilot"})
+	out := h.json(201, "POST", "/initiatives", "ann", "", object{"title": title, "description": "Сокращение затрат на проверку документов подрядчиком.", "department": "Операции", "stage": "pilot", "reviewer_id": "rev"})
 	return out["id"].(string)
 }
 func (h *integration) upload(want int, id, name, key string) object {

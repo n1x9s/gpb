@@ -41,8 +41,8 @@ func (q *transaction) Completed(ctx context.Context, run string) (bool, error) {
 
 func (q *transaction) InsertReview(ctx context.Context, c domain.Initiative, r domain.Review, actor string) (string, error) {
 	var id string
-	err := q.tx.QueryRow(ctx, `INSERT INTO reviews(initiative_id,version_id,run_id,decision,comment,reviewer_id,revision)
- VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id::text`, c.ID, c.Version, c.Run, r.Decision, r.Comment, actor, c.Revision+1).Scan(&id)
+	err := q.tx.QueryRow(ctx, `INSERT INTO reviews(initiative_id,version_id,run_id,decision,comment,reviewer_id,revision,review_mode)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text`, c.ID, c.Version, c.Run, r.Decision, r.Comment, actor, c.Revision+1, r.ReviewMode).Scan(&id)
 	if err != nil {
 		return "", err
 	}

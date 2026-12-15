@@ -60,6 +60,8 @@ SELECT jsonb_build_object(
     'total', (SELECT count(*) FROM scoped),
     'counts', coalesce((SELECT jsonb_agg(to_jsonb(f) ORDER BY status, department, stage) FROM facets f), '[]'::jsonb),
     'effects', coalesce((SELECT jsonb_agg(to_jsonb(a) ORDER BY status, department, kind, period) FROM amounts a), '[]'::jsonb),
-    'without_amount', (SELECT count(*) FROM scoped WHERE model_amount->>'kopecks' IS NULL),
+    'without_amount', (SELECT count(*) FROM scoped WHERE model_amount->>'kopecks' IS NULL
+        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(scoped.imported) item
+                        WHERE item->>'conditional_units' = 'false')),
     'monthly', coalesce((SELECT jsonb_agg(to_jsonb(m) ORDER BY month) FROM months m), '[]'::jsonb)
 )

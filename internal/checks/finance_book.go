@@ -173,6 +173,11 @@ func FinanceBook(book Book, in PrecheckInput, public, packet json.RawMessage) (B
 	if !ok {
 		return Book{}, invalid
 	}
+	// Existing versions may have been stored before the SUM calculation fix.
+	book.Cells = append([]Cell(nil), book.Cells...)
+	if len(reconcileRanges(book.Cells)) != 0 {
+		return Book{}, Invalid("stale_range_values", "Итоги диапазонов изменились после обновления расчёта. Загрузите файл заново для пересчёта зависимых формул.")
+	}
 	data.Conditional = book.ConditionalUnits()
 	for i := range data.Imported {
 		data.Imported[i].ConditionalUnits = data.Conditional

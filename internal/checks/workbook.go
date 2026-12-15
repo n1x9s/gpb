@@ -24,7 +24,7 @@ const maxText = 180000
 var oleHeader = []byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1}
 var arithmetic = regexp.MustCompile(`^[\p{L}0-9_.$!'+*/():, %^-]+$`)
 var formulaFunction = regexp.MustCompile(`(?i)([a-z_][a-z._0-9]*)\s*\(`)
-var supportedFunctions = map[string]bool{"SUM": true, "ROUND": true, "MIN": true, "MAX": true, "ABS": true, "AVERAGE": true}
+var supportedFunctions = map[string]bool{"SUM": true, "ROUND": true, "ROUNDUP": true, "IFERROR": true, "MIN": true, "MAX": true, "ABS": true, "AVERAGE": true}
 var excelFault = regexp.MustCompile(`^#(DIV/0!|REF!|VALUE!|N/A|NAME\?|NUM!|NULL!|SPILL!|CALC!)$`)
 
 func ParseWorkbook(name string, data []byte) (Book, error) {
@@ -103,6 +103,9 @@ func ParseWorkbook(name string, data []byte) (Book, error) {
 	}
 	if len(book.Cells) == 0 {
 		return Book{}, emptyBook()
+	}
+	if !refreshRanges(f, book.Cells) {
+		return Book{}, damaged()
 	}
 	return book, nil
 }

@@ -2,7 +2,7 @@ package checks
 
 import "encoding/json"
 
-const MethodVersion = "alliance-2025/registry-2"
+const MethodVersion = "alliance-2025/registry-3"
 
 type Problem struct {
 	Code      string `json:"code"`

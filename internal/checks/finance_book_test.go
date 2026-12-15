@@ -71,6 +71,9 @@ func TestFinanceBookScopesAndBinds(t *testing.T) {
 		}
 	}
 	run(true)
+	rawBook.Cells = append(rawBook.Cells, Cell{Ref: Ref{"Лист", "D11"}, Formula: "SUM(B4:B4)", Number: "0"})
+	run(false)
+	rawBook.Cells = rawBook.Cells[:len(rawBook.Cells)-1]
 	for _, fields := range []map[string]any{top, packet} {
 		for _, key := range []string{"task_id", "version_id", "context_version", "source_sha256", "rules_version"} {
 			prior := fields[key]
@@ -137,6 +140,24 @@ func TestFinanceBookEducationalWorkbook(t *testing.T) {
 			for _, r := range projection.Imported {
 				if !r.ConditionalUnits {
 					t.Fatal("conditional amount labeled as real currency")
+				}
+			}
+			for _, c := range got.Cells {
+				if c.FormulaUnreadable {
+					t.Errorf("unreadable %s", c.Cell)
+				}
+				if tc.sheet == "OCR отчётность ЮЛ" && c.Cell == "C19" && c.Number != "59" {
+					t.Error(c.Number)
+				}
+			}
+			if tc.sheet == "OCR отчётность" {
+				for addr, want := range map[string]int64{"M16": 218616, "M24": -132392, "M33": 86224, "F4": -132392, "G4": 65, "H4": 52424} {
+					if n, ok := kopecks(got.Index()[Ref{tc.sheet, addr}].Number, 100); !ok || n != want {
+						t.Errorf("%s: %d want %d", addr, n, want)
+					}
+				}
+				if len(mixedFlows(got)) == 0 {
+					t.Error("expected mixed flows")
 				}
 			}
 			t.Logf("cells=%d, estimates=%d, direct=%d", len(got.Cells), len(projection.Estimates), len(projection.Imported))

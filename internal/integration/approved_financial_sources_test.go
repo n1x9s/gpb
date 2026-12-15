@@ -55,6 +55,9 @@ func TestApprovedModelWorkbookSources(t *testing.T) {
 					t.Fatal(p)
 				}
 				if want > 0 && field == "imported" {
+					if (a["without_amount"] == float64(1)) != conditional {
+						t.Fatal(a)
+					}
 					for _, view := range []object{a, p} {
 						row := view[field].([]any)[0].(object)
 						if row["conditional_units"] != conditional || row["income"] != float64(12345) || row["expense"] != float64(1200) {

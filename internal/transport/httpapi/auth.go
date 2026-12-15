@@ -11,8 +11,9 @@ import (
 )
 
 type login struct {
-	user domain.User
-	hash [32]byte
+	user          domain.User
+	hash          [32]byte
+	directoryOnly bool
 }
 
 func parseAccounts(accounts string) (map[string]login, error) {
@@ -31,9 +32,17 @@ func parseAccounts(accounts string) (map[string]login, error) {
 		if _, ok := users[parts[0]]; ok {
 			return nil, fmt.Errorf("повтор логина APP_USERS")
 		}
-		users[parts[0]] = login{domain.User{ID: parts[0], Role: role}, sha256.Sum256([]byte(parts[2]))}
+		users[parts[0]] = login{user: domain.User{ID: parts[0], Role: role}, hash: sha256.Sum256([]byte(parts[2])), directoryOnly: parts[2] == "!"}
 	}
 	return users, nil
+}
+
+// A password field of "!" reserves a directory entry without enabling login.
+func (s *Server) credentials(r *http.Request) (domain.User, bool) {
+	name, password, basic := r.BasicAuth()
+	record, ok := s.users[name]
+	hash := sha256.Sum256([]byte(password))
+	return record.user, subtle.ConstantTimeCompare(record.hash[:], hash[:]) == 1 && basic && ok && !record.directoryOnly
 }
 
 func (s *Server) authenticated(h route) http.HandlerFunc {
@@ -52,12 +61,9 @@ func (s *Server) authenticated(h route) http.HandlerFunc {
 			}
 		}
 		if !sessionOK {
-			name, password, _ := r.BasicAuth()
-			record, ok := s.users[name]
-			hash := sha256.Sum256([]byte(password))
-			if subtle.ConstantTimeCompare(record.hash[:], hash[:]) == 1 && ok {
-				user = record.user
-			} else {
+			var ok bool
+			user, ok = s.credentials(r)
+			if !ok {
 				w.Header().Set("WWW-Authenticate", `Basic realm="gpb-registry", charset="UTF-8"`)
 				writeErr(w, domain.NewError(domain.Unauthorized, "unauthorized", "Введите учётные данные."), id)
 				return

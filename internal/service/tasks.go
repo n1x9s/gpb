@@ -49,11 +49,14 @@ func (s Tasks) Get(ctx context.Context, u domain.User, id string, completed bool
 	if err != nil {
 		return nil, err
 	}
-	if v.Draft && !u.CanReadFile(v.Owner) {
+	if !u.CanView(v.Owner, v.Reviewer) || (v.Draft && !u.CanReadFile(v.Owner, v.Reviewer)) {
 		return nil, domain.ErrForbidden
 	}
 	if completed && v.Status != "completed" {
 		return nil, domain.NewError(domain.Conflict, "result_not_ready", "Итог пока отсутствует. Состояние и причина технического сбоя доступны в карточке задачи.")
+	}
+	if !u.CanViewAll() {
+		v.Data.Novelty = redactNovelty(v.Data.Novelty)
 	}
 	return v.Data, nil
 }
@@ -63,8 +66,13 @@ func (s Tasks) Logs(ctx context.Context, u domain.User, id string) ([]domain.Aud
 	if err != nil {
 		return nil, err
 	}
-	if !u.CanReadFile(v.Owner) {
+	if !u.CanReadFile(v.Owner, v.Reviewer) {
 		return nil, domain.ErrForbidden
+	}
+	if !u.CanViewAll() {
+		for i := range v.Data {
+			v.Data[i].Details = redactLogDetails(v.Data[i].Details)
+		}
 	}
 	return v.Data, nil
 }

@@ -67,5 +67,5 @@ func (s Initiatives) RoleTransfers(ctx context.Context, user domain.User, id str
 	if _, err := s.Detail(ctx, user, id); err != nil {
 		return nil, err
 	}
-	return s.Repo.RoleTransfers(ctx, id, page)
+	return s.Repo.RoleTransfers(ctx, id, user, page)
 }

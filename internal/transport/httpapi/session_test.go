@@ -86,3 +86,28 @@ func TestSessionLifecycleAndCSRF(t *testing.T) {
 		t.Fatal("expired", w.Code)
 	}
 }
+
+func TestDirectoryOnlyCannotAuthenticate(t *testing.T) {
+	s, err := New(service.Initiatives{}, service.Files{}, service.Tasks{}, nil, "demo:reviewer:test,anna:reviewer:!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	for _, endpoint := range []struct{ method, path string }{{"POST", "/api/v1/session"}, {"GET", "/api/v1/me"}, {"GET", "/api/v1/validators"}} {
+		req := httptest.NewRequest(endpoint.method, endpoint.path, nil)
+		req.SetBasicAuth("anna", "!")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized || len(w.Result().Cookies()) != 0 {
+			t.Fatalf("%s returned %d", endpoint.path, w.Code)
+		}
+	}
+	req := httptest.NewRequest("GET", "/api/v1/validators", nil)
+	req.SetBasicAuth("demo", "test")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	var response struct{ Items []struct{ ID string } }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Items) != 2 || response.Items[0].ID != "anna" {
+		t.Fatal(w.Body.String())
+	}
+}

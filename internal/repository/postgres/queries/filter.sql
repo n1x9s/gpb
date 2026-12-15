@@ -7,4 +7,5 @@ WITH registry AS (
       AND ($5 = '' OR coalesce(novelty_status, 'not_checked') = $5)
       AND ($6::timestamptz IS NULL OR created_at >= $6)
       AND ($7::timestamptz IS NULL OR created_at < $7)
+      AND ($8::boolean OR created_by = $9 OR ($10::boolean AND reviewer_id = $9))
 )

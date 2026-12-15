@@ -67,7 +67,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, u domain.User) err
 	if err != nil {
 		return err
 	}
-	result, err := s.initiatives.List(r.Context(), filter, page)
+	result, err := s.initiatives.List(r.Context(), u, filter, page)
 	return reply(w, http.StatusOK, result, err)
 }
 
@@ -80,12 +80,12 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, u domain.User) 
 	return reply(w, http.StatusOK, map[string]any{"versions": versions}, err)
 }
 
-func (s *Server) analytics(w http.ResponseWriter, r *http.Request, _ domain.User) error {
+func (s *Server) analytics(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	filter, err := parseFilter(r.URL.Query())
 	if err != nil {
 		return err
 	}
-	result, err := s.initiatives.Analytics(r.Context(), filter)
+	result, err := s.initiatives.Analytics(r.Context(), u, filter)
 	return reply(w, http.StatusOK, result, err)
 }
 

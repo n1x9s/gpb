@@ -13,7 +13,7 @@ func (s Initiatives) Messages(ctx context.Context, user domain.User, id string, 
 	if _, err := s.Detail(ctx, user, id); err != nil {
 		return nil, err
 	}
-	return s.Repo.Messages(ctx, id, page)
+	return s.Repo.Messages(ctx, id, user, page)
 }
 func (s Initiatives) AddMessage(ctx context.Context, req domain.Request, id string, in domain.NewMessage) (domain.Message, error) {
 	var empty domain.Message
@@ -31,6 +31,9 @@ func (s Initiatives) AddMessage(ctx context.Context, req domain.Request, id stri
 		card, err := tx.LockCard(ctx, id)
 		if err != nil {
 			return empty, err
+		}
+		if !req.User.CanView(card.Owner, card.ReviewerID) {
+			return empty, domain.ErrForbidden
 		}
 		if card.Version != in.VersionID {
 			return empty, domain.NewError(domain.Conflict, "message_version_changed", "Версия инициативы изменилась. Обновите карточку перед отправкой сообщения.")

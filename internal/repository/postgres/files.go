@@ -60,14 +60,14 @@ var _ Files = (*Store)(nil)
 
 func (s *Store) Version(ctx context.Context, id string) (domain.View[*domain.FileVersion], error) {
 	var v domain.View[*domain.FileVersion]
-	err := s.pool.QueryRow(ctx, `SELECT to_jsonb(v)-'workbook'-'storage_key',i.created_by,v.version_no IS NULL
- FROM file_versions v JOIN initiatives i ON i.id=v.initiative_id WHERE v.id=$1`, id).Scan(&v.Data, &v.Owner, &v.Draft)
+	err := s.pool.QueryRow(ctx, `SELECT to_jsonb(v)-'workbook'-'storage_key',i.created_by,v.version_no IS NULL,i.reviewer_id
+ FROM file_versions v JOIN initiatives i ON i.id=v.initiative_id WHERE v.id=$1`, id).Scan(&v.Data, &v.Owner, &v.Draft, &v.Reviewer)
 	return v, translate(err)
 }
 
 func (s *Store) File(ctx context.Context, id string) (domain.File, error) {
 	f := domain.File{ID: id}
-	err := s.pool.QueryRow(ctx, `SELECT filename,storage_key,sha256,size_bytes,i.created_by FROM file_versions v JOIN initiatives i ON i.id=v.initiative_id WHERE v.id=$1`, id).Scan(&f.Filename, &f.Key, &f.Hash, &f.Size, &f.Owner)
+	err := s.pool.QueryRow(ctx, `SELECT filename,storage_key,sha256,size_bytes,i.created_by,i.reviewer_id FROM file_versions v JOIN initiatives i ON i.id=v.initiative_id WHERE v.id=$1`, id).Scan(&f.Filename, &f.Key, &f.Hash, &f.Size, &f.Owner, &f.Reviewer)
 	return f, translate(err)
 }
 

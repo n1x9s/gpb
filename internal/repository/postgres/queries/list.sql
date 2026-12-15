@@ -1,9 +1,9 @@
 , visible AS (
-    SELECT * FROM registry WHERE ($10 = '' OR ($10 = 'author' AND created_by = $11) OR ($10 = 'reviewer' AND reviewer_id = $11))
+    SELECT * FROM registry WHERE ($13 = '' OR ($13 = 'author' AND created_by = $9) OR ($13 = 'reviewer' AND reviewer_id = $9))
 ), page AS (
     SELECT * FROM visible
     ORDER BY created_at DESC, id
-    LIMIT $8 OFFSET $9
+    LIMIT $11 OFFSET $12
 )
 SELECT jsonb_build_object(
     'total', (SELECT count(*) FROM visible),

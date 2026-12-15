@@ -7,16 +7,19 @@ services:
     volumes:
       - /private/tmp/gpb-local-full-files:/data/files:ro
     environment:
-      APP_USERS: author:reviewer:demo-author,reviewer:reviewer:demo-reviewer,another:reviewer:demo-another
+      APP_USERS: "${GPB_LOCAL_USERS:-demo:reviewer:gpb-demo,anna:reviewer:!,ivan:reviewer:!}"
   worker:
     image: gpb-local-full-worker:dev
     volumes:
       - /private/tmp/gpb-local-full-files:/data/files
       - /private/tmp/gpb-local-full-worker-tmp:/worker-tmp
     environment:
+      LLM_MODEL: ""
+      LLM_API_KEY: ""
+      LLM_BASE_URL: ""
       TMPDIR: /worker-tmp
       MANUAL_REVIEW_WITHOUT_AI: "true"
-      APP_USERS: author:reviewer:demo-author,reviewer:reviewer:demo-reviewer,another:reviewer:demo-another
+      APP_USERS: "${GPB_LOCAL_USERS:-demo:reviewer:gpb-demo,anna:reviewer:!,ivan:reviewer:!}"
   frontend:
     image: gpb-local-full-frontend:dev
     build:

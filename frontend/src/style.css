@@ -7,3 +7,7 @@ table{border-collapse:collapse;width:100%;max-width:620px;text-align:left}captio
 .api-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:24px 0}.api-filters label{margin:0}.api-filters input,.api-filters select{display:block}.api-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}.api-history{border-top:1px solid #dfe4ea;padding:12px 0}.api-expired{position:fixed;bottom:0;left:0;right:0;background:#fff0ee;padding:12px;text-align:center}.api-list .tile{margin:0}.body main table{max-width:100%;display:block;overflow-x:auto}
 .precheck{margin:20px 0;padding:16px;border:1px solid #dfe4ea;border-radius:4px}.precheck fieldset{margin:20px 0;border:1px solid #dfe4ea;padding:16px;min-width:0}.precheck-question{border-left:3px solid #dfe4ea;padding:8px 12px;margin:12px 0}.precheck input:not([type=checkbox]),.precheck select{width:min(100%,620px)}.precheck li{overflow-wrap:anywhere}
 .precheck{min-width:0;overflow-wrap:anywhere}
+
+/* Keep navigation readable on narrow screens; tables scroll in their own box. */
+.message,.api-history,.participants{min-width:0;overflow-wrap:anywhere}.api-filters>*{min-width:0;max-width:100%}.body main table{width:100%;max-width:100%;overflow-x:auto}
+@media(max-width:700px){.sidebar nav.mobile-open{display:flex;flex-direction:column;align-items:stretch;overflow:visible}.sidebar nav a{white-space:normal}.side-bottom{flex-wrap:wrap}.api-filters{align-items:stretch}.api-filters label{width:100%}.api-filters input,.api-filters select{width:100%}}

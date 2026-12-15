@@ -102,19 +102,40 @@ func (s Initiatives) Edit(ctx context.Context, r domain.Request, id string, in d
 	})
 }
 
-func (s Initiatives) List(ctx context.Context, f domain.Filter, p domain.Page) (*domain.RegistryPage, error) {
+func visibility(f domain.Filter, u domain.User) domain.Filter {
+	f.VisibilityActor = u.ID
+	f.ViewAll = u.CanViewAll()
+	f.ViewerReviewer = u.Role == domain.Reviewer
+	return f
+}
+
+func (s Initiatives) List(ctx context.Context, u domain.User, f domain.Filter, p domain.Page) (*domain.RegistryPage, error) {
+	f = visibility(f, u)
 	return s.Repo.List(ctx, f, p)
 }
 
 func (s Initiatives) Detail(ctx context.Context, u domain.User, id string) (*domain.CardDetail, error) {
-	return s.Repo.Detail(ctx, id, u.ID, u.CanReview())
+	card, err := s.Repo.Detail(ctx, id, u.ID, u.CanReview(), u.CanViewAll())
+	if err == nil && !u.CanViewAll() {
+		card.Novelty = redactNovelty(card.Novelty)
+	}
+	return card, err
 }
 
 func (s Initiatives) History(ctx context.Context, u domain.User, id string, p domain.Page) ([]domain.VersionHistory, error) {
-	return s.Repo.History(ctx, id, u.ID, u.CanReview(), p)
+	items, err := s.Repo.History(ctx, id, u.ID, u.CanReview(), u.CanViewAll(), p)
+	if err == nil && !u.CanViewAll() {
+		for i := range items {
+			for j := range items[i].Tasks {
+				items[i].Tasks[j].Novelty = redactNovelty(items[i].Tasks[j].Novelty)
+			}
+		}
+	}
+	return items, err
 }
 
-func (s Initiatives) Analytics(ctx context.Context, f domain.Filter) (*domain.Analytics, error) {
+func (s Initiatives) Analytics(ctx context.Context, u domain.User, f domain.Filter) (*domain.Analytics, error) {
+	f = visibility(f, u)
 	return s.Repo.Analytics(ctx, f)
 }
 

@@ -20,7 +20,7 @@ func (r taskReader) Task(context.Context, string) (domain.View[*domain.TaskDetai
 }
 
 func TestDraftAndResultAccess(t *testing.T) {
-	view := domain.View[*domain.TaskDetail]{Data: &domain.TaskDetail{TaskID: "run"}, Owner: "ann", Status: "running", Draft: true}
+	view := domain.View[*domain.TaskDetail]{Data: &domain.TaskDetail{TaskID: "run"}, Owner: "ann", Reviewer: "reviewer", Status: "running", Draft: true}
 	tasks := service.Tasks{Repo: taskReader{view: view}}
 	ctx := context.Background()
 	if _, err := tasks.Get(ctx, domain.User{ID: "other", Role: domain.Author}, "run", false); !errors.Is(err, domain.ErrForbidden) {

@@ -74,7 +74,7 @@ func newIntegration(t *testing.T) *integration {
 	if err = h.repo.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := httpapi.New(service.Initiatives{Repo: h.repo}, service.Files{Repo: h.repo, Archive: archive}, service.Tasks{Repo: h.repo}, h.repo.Ping, "ann:author:pw,other:author:pw,rev:reviewer:pw,rev2:reviewer:pw")
+	srv, err := httpapi.New(service.Initiatives{Repo: h.repo}, service.Files{Repo: h.repo, Archive: archive}, service.Tasks{Repo: h.repo}, h.repo.Ping, "ann:author:pw,other:author:pw,rev:reviewer:pw,rev2:reviewer:pw,mgr:manager:pw")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,10 +149,66 @@ func (h *integration) mock(w http.ResponseWriter, r *http.Request) {
 
 type object = map[string]any
 
+func TestInitiativeVisibilityFollowsAuthorAndAssignedReviewer(t *testing.T) {
+	h := newIntegration(t)
+	id := h.create("Приватная инициатива")
+	card := h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	h.json(200, "PATCH", "/initiatives/"+id, "ann", "", object{"expected_revision": card["revision"], "executor_id": "other"})
+	up := h.upload(202, id, "verified.xlsx", "")
+	run, version := up["task_id"].(string), up["version_id"].(string)
+	if worked, err := h.worker.Next(context.Background()); !worked || err != nil {
+		t.Fatalf("publish: %v %v", worked, err)
+	}
+	for _, user := range []string{"ann", "rev"} {
+		if v := h.json(200, "GET", "/initiatives", user, "", nil); v["total"] != float64(1) {
+			t.Fatalf("%s list %+v", user, v)
+		}
+		if v := h.json(200, "GET", "/analytics", user, "", nil); v["total"] != float64(1) {
+			t.Fatalf("%s analytics %+v", user, v)
+		}
+		h.json(200, "GET", "/initiatives/"+id, user, "", nil)
+		h.json(200, "GET", "/initiatives/"+id+"/history", user, "", nil)
+		h.json(200, "GET", "/initiatives/"+id+"/messages", user, "", nil)
+		h.json(200, "GET", "/tasks/"+run, user, "", nil)
+		h.json(200, "GET", "/tasks/"+run+"/precheck", user, "", nil)
+		h.json(200, "GET", "/tasks/"+run+"/logs", user, "", nil)
+		h.json(200, "GET", "/file-versions/"+version, user, "", nil)
+	}
+	for _, user := range []string{"rev2", "other"} {
+		if v := h.json(200, "GET", "/initiatives", user, "", nil); v["total"] != float64(0) {
+			t.Fatalf("%s list %+v", user, v)
+		}
+		if v := h.json(200, "GET", "/analytics", user, "", nil); v["total"] != float64(0) {
+			t.Fatalf("%s analytics %+v", user, v)
+		}
+		h.json(404, "GET", "/initiatives/"+id, user, "", nil)
+		h.json(404, "GET", "/initiatives/"+id+"/history", user, "", nil)
+		h.json(404, "GET", "/initiatives/"+id+"/messages", user, "", nil)
+		h.json(404, "GET", "/initiatives/"+id+"/role-transfers", user, "", nil)
+		h.json(404, "POST", "/initiatives/"+id+"/messages", user, "", object{"version_id": version, "text": "Текст"})
+		h.json(403, "GET", "/tasks/"+run, user, "", nil)
+		h.json(403, "GET", "/tasks/"+run+"/precheck", user, "", nil)
+		h.json(403, "GET", "/tasks/"+run+"/logs", user, "", nil)
+		h.json(403, "GET", "/file-versions/"+version, user, "", nil)
+		h.json(403, "GET", "/file-versions/"+version+"/download", user, "", nil)
+	}
+	if v := h.json(200, "GET", "/analytics", "mgr", "", nil); v["total"] != float64(1) {
+		t.Fatal(v)
+	}
+	h.json(200, "GET", "/initiatives/"+id, "mgr", "", nil)
+	h.json(403, "GET", "/file-versions/"+version+"/download", "mgr", "", nil)
+	card = h.json(200, "GET", "/initiatives/"+id, "ann", "", nil)
+	h.json(200, "POST", "/initiatives/"+id+"/role-transfers", "ann", "", object{"role": "validator", "target_id": "rev2", "reason": "Передача", "expected_revision": card["revision"]})
+	h.json(404, "GET", "/initiatives/"+id, "rev", "", nil)
+	h.json(403, "GET", "/tasks/"+run, "rev", "", nil)
+	h.json(200, "GET", "/initiatives/"+id, "rev2", "", nil)
+	h.json(200, "GET", "/tasks/"+run, "rev2", "", nil)
+}
+
 func TestExecutorAssignmentIsStoredAuditedAndGrantsNoRights(t *testing.T) {
 	h := newIntegration(t)
 	users := h.json(200, "GET", "/users", "ann", "", nil)
-	if len(users["items"].([]any)) != 4 {
+	if len(users["items"].([]any)) != 5 {
 		t.Fatal(users)
 	}
 	input := object{"title": "Исполнитель", "description": "Обработка данных", "department": "Операции", "stage": "pilot", "executor_id": "missing-user"}
@@ -540,8 +596,13 @@ func TestLiveRegistryPipeline(t *testing.T) {
 		t.Fatal(blocked)
 	}
 	matches := blocked["novelty"].(object)["matches"].([]any)
-	if len(matches) != 1 || matches[0].(object)["initiative_id"] != id {
-		t.Fatal(matches)
+	if len(matches) != 0 || blocked["novelty"].(object)["matches_redacted"] != true {
+		t.Fatal(blocked)
+	}
+	manager := h.json(200, "GET", "/tasks/"+up["task_id"].(string), "mgr", "", nil)
+	visibleMatches := manager["novelty"].(object)["matches"].([]any)
+	if len(visibleMatches) != 1 || visibleMatches[0].(object)["initiative_id"] != id {
+		t.Fatal(manager)
 	}
 }
 func TestRecoveryAndTechnicalFailure(t *testing.T) {

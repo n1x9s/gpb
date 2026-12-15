@@ -24,7 +24,7 @@ func (s Tasks) Precheck(ctx context.Context, u domain.User, id string) (json.Raw
 	if err != nil {
 		return nil, err
 	}
-	if v.Draft && !u.CanReadFile(v.Owner) {
+	if !u.CanView(v.Owner, v.Reviewer) || (v.Draft && !u.CanReadFile(v.Owner, v.Reviewer)) {
 		return nil, domain.ErrForbidden
 	}
 	return v.Data, nil

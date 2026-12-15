@@ -17,14 +17,14 @@ type messageRepo struct {
 	detailErr error
 }
 
-func (r *messageRepo) Detail(context.Context, string, string, bool) (*domain.CardDetail, error) {
+func (r *messageRepo) Detail(context.Context, string, string, bool, bool) (*domain.CardDetail, error) {
 	if r.detailErr != nil {
 		return nil, r.detailErr
 	}
 	return &domain.CardDetail{}, nil
 }
 func (r *messageRepo) WithinTx(_ context.Context, f func(postgres.Tx) error) error { return f(r.tx) }
-func (r *messageRepo) Messages(context.Context, string, domain.Page) ([]domain.Message, error) {
+func (r *messageRepo) Messages(context.Context, string, domain.User, domain.Page) ([]domain.Message, error) {
 	return []domain.Message{{Text: "видно"}}, nil
 }
 

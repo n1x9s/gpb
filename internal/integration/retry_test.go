@@ -33,7 +33,20 @@ func TestNoveltyResumesFromSavedBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := h.finish(run)
-	if res["processing_status"] != "completed" || res["novelty"].(object)["compared"] != float64(checks.ComparisonBatch+1) || h.fullBatches.Load() != 1 {
+	for _, actor := range []string{"ann", "rev"} {
+		events := h.json(200, "GET", "/tasks/"+run+"/logs", actor, "", nil)
+		payload, err := json.Marshal(events)
+		if err != nil || !bytes.Contains(payload, []byte("candidates_compared")) {
+			t.Fatalf("expected comparison audit event for %s: %v", actor, err)
+		}
+		for _, key := range []string{"decisions", "comparisons", "compared", "matches"} {
+			if bytes.Contains(payload, []byte(`"`+key+`":`)) {
+				t.Fatalf("comparison details %s visible to %s", key, actor)
+			}
+		}
+	}
+	manager := h.json(200, "GET", "/tasks/"+run, "mgr", "", nil)
+	if res["processing_status"] != "completed" || manager["novelty"].(object)["compared"] != float64(checks.ComparisonBatch+1) || h.fullBatches.Load() != 1 {
 		t.Fatal(res, h.fullBatches.Load())
 	}
 }

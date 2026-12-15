@@ -1,5 +1,5 @@
 WITH initiative AS (
-    SELECT id, created_by FROM initiatives WHERE id = $1
+    SELECT id, created_by FROM initiatives WHERE id = $1 AND ($6 OR created_by = $2 OR ($3 AND reviewer_id = $2))
 ), page AS (
     SELECT v.*
     FROM file_versions v

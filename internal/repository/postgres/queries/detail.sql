@@ -24,4 +24,4 @@ SELECT to_jsonb(c) || jsonb_build_object(
 )
 FROM registry_cards c
 LEFT JOIN runs task ON task.id = c.current_task_id
-WHERE c.id = $1
+WHERE c.id = $1 AND ($4 OR c.created_by = $2 OR ($3 AND c.reviewer_id = $2))

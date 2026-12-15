@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
+
 	"crypto/subtle"
 	"encoding/base64"
 	"net/http"
@@ -68,10 +68,8 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, domain.ErrForbidden, "")
 		return
 	}
-	name, password, _ := r.BasicAuth()
-	record, ok := s.users[name]
-	hash := sha256.Sum256([]byte(password))
-	if !ok || subtle.ConstantTimeCompare(record.hash[:], hash[:]) != 1 {
+	user, ok := s.credentials(r)
+	if !ok {
 		writeErr(w, domain.NewError(domain.Unauthorized, "unauthorized", "Введите учётные данные."), "")
 		return
 	}
@@ -92,10 +90,10 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 			delete(s.sessions, key)
 		}
 	}
-	s.sessions[id] = session{user: record.user, csrf: csrf, expires: now.Add(sessionTTL)}
+	s.sessions[id] = session{user: user, csrf: csrf, expires: now.Add(sessionTTL)}
 	s.sessionMu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: id, Path: "/api/v1", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds())})
-	respond(w, http.StatusOK, map[string]any{"user": record.user, "csrf_token": csrf})
+	respond(w, http.StatusOK, map[string]any{"user": user, "csrf_token": csrf})
 }
 func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

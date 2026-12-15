@@ -11,9 +11,10 @@ func (q *transaction) HasHumanClarification(ctx context.Context, initiative stri
 	return found, err
 }
 
-func (s *Store) RoleTransfers(ctx context.Context, initiative string, page domain.Page) ([]domain.RoleTransfer, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id,details->>'role',details->>'from_id',details->>'to_id',details->>'reason',actor,version_id::text,(details->>'revision')::bigint,created_at
-	 FROM audit_events WHERE initiative_id=$1 AND event='role_transferred' ORDER BY id DESC LIMIT $2 OFFSET $3`, initiative, page.Limit, page.Offset)
+func (s *Store) RoleTransfers(ctx context.Context, initiative string, u domain.User, page domain.Page) ([]domain.RoleTransfer, error) {
+	rows, err := s.pool.Query(ctx, `SELECT a.id,a.details->>'role',a.details->>'from_id',a.details->>'to_id',a.details->>'reason',a.actor,a.version_id::text,(a.details->>'revision')::bigint,a.created_at
+	 FROM audit_events a JOIN initiatives i ON i.id=a.initiative_id WHERE a.initiative_id=$1 AND a.event='role_transferred'
+	 AND ($4 OR i.created_by=$5 OR ($6 AND i.reviewer_id=$5)) ORDER BY a.id DESC LIMIT $2 OFFSET $3`, initiative, page.Limit, page.Offset, u.CanViewAll(), u.ID, u.Role == domain.Reviewer)
 	if err != nil {
 		return nil, err
 	}

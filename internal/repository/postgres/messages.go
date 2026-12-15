@@ -14,10 +14,11 @@ func (q *transaction) InsertMessage(ctx context.Context, initiative, version, ac
  FROM saved s LEFT JOIN file_versions v ON v.id=s.version_id`, initiative, version, actor, text).Scan(&m.ID, &m.InitiativeID, &m.VersionID, &m.VersionNo, &m.AuthorID, &m.Text, &m.CreatedAt)
 	return m, translate(err)
 }
-func (s *Store) Messages(ctx context.Context, initiative string, p domain.Page) ([]domain.Message, error) {
+func (s *Store) Messages(ctx context.Context, initiative string, u domain.User, p domain.Page) ([]domain.Message, error) {
 	rows, err := s.pool.Query(ctx, `SELECT m.id::text,m.initiative_id::text,coalesce(m.version_id::text,''),v.version_no,m.author_id,m.body,m.created_at
- FROM initiative_messages m LEFT JOIN file_versions v ON v.id=m.version_id WHERE m.initiative_id=$1
- ORDER BY m.created_at DESC,m.id DESC LIMIT $2 OFFSET $3`, initiative, p.Limit, p.Offset)
+ FROM initiative_messages m JOIN initiatives i ON i.id=m.initiative_id LEFT JOIN file_versions v ON v.id=m.version_id WHERE m.initiative_id=$1
+ AND ($4 OR i.created_by=$5 OR ($6 AND i.reviewer_id=$5))
+ ORDER BY m.created_at DESC,m.id DESC LIMIT $2 OFFSET $3`, initiative, p.Limit, p.Offset, u.CanViewAll(), u.ID, u.Role == domain.Reviewer)
 	if err != nil {
 		return nil, translate(err)
 	}

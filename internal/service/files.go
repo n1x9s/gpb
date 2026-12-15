@@ -100,7 +100,7 @@ func (s Files) Version(ctx context.Context, u domain.User, id string) (*domain.F
 	if err != nil {
 		return nil, err
 	}
-	if v.Draft && !u.CanReadFile(v.Owner) {
+	if !u.CanView(v.Owner, v.Reviewer) || (v.Draft && !u.CanReadFile(v.Owner, v.Reviewer)) {
 		return nil, domain.ErrForbidden
 	}
 	return v.Data, nil
@@ -112,7 +112,7 @@ func (s Files) Download(ctx context.Context, u domain.User, id string) (Download
 	if err != nil {
 		return out, err
 	}
-	if !u.CanReadFile(f.Owner) {
+	if !u.CanReadFile(f.Owner, f.Reviewer) {
 		return out, domain.ErrForbidden
 	}
 	data, err := s.Archive.Read(f.Key, f.Hash)

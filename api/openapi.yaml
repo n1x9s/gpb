@@ -916,6 +916,10 @@ paths:
                 type: object
                 properties:
                   can_edit: {type: boolean}
+                  imported:
+                    type: array
+                    description: Суммы текущей задачи, извлечённые из файла или подтверждённые в уточнениях, в копейках.
+                    items: {$ref: '#/components/schemas/ImportedAmounts'}
                   plan:
                     type: object
                     nullable: true
@@ -1606,6 +1610,15 @@ components:
           type: string
           format: date-time
           nullable: true
+    ImportedAmounts:
+      type: object
+      required: [period, income, expense, income_source, expense_source]
+      properties:
+        period: {type: string, description: Период ровно в формулировке источника.}
+        income: {type: integer, format: int64, description: Доход в копейках.}
+        expense: {type: integer, format: int64, minimum: 0, description: Расход в копейках положительным числом.}
+        income_source: {type: string}
+        expense_source: {type: string}
     PrecheckRequest:
       type: object
       required:
@@ -1621,6 +1634,24 @@ components:
         context:
           type: object
           description: Пользовательский снимок уточнений; серверные identity, context_version и хеш подставляет сервер.
+          properties:
+            money_unit:
+              type: string
+              enum: [RUB]
+              description: Подтверждение рублёвых сумм без масштаба при отсутствии единиц в книге.
+            money_answers:
+              type: object
+              description: Недостающие денежные значения в рублях и их источники. Для известного периода ключ содержит его после двоеточия (например expense:T+1).
+              additionalProperties: {$ref: '#/components/schemas/MoneyAnswer'}
+              properties:
+                income: {$ref: '#/components/schemas/MoneyAnswer'}
+                expense: {$ref: '#/components/schemas/MoneyAnswer'}
+    MoneyAnswer:
+      type: object
+      required: [value, source]
+      properties:
+        value: {type: string, example: '12.34'}
+        source: {type: string}
     Precheck:
       type: object
       required:
@@ -1670,6 +1701,10 @@ components:
           items:
             type: object
             additionalProperties: true
+        imported:
+          type: array
+          description: Структурированные суммы в копейках по периодам и источникам.
+          items: {$ref: '#/components/schemas/ImportedAmounts'}
         error:
           type: object
           nullable: true
@@ -1749,6 +1784,18 @@ components:
     Analytics:
       type: object
       properties:
+        imported:
+          type: array
+          description: Только одобренные актуальные записи; периоды не суммируются. При фильтрах года, квартала или команды записи без таких меток исключены.
+          items:
+            allOf:
+            - {$ref: '#/components/schemas/ImportedAmounts'}
+            - type: object
+              required: [id, title, department]
+              properties:
+                id: {type: string, format: uuid}
+                title: {type: string}
+                department: {type: string}
         financial:
           type: array
           description: Текущие ручные показатели по годам, кварталам, командам и направлениям в копейках.

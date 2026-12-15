@@ -82,6 +82,10 @@ try{
  assert.equal(await card(peer,target).count(),0);
  console.log('PASS observer grant, read-only view, discussion, removal');
  await nav(demo,'Настройки');
+ await assignments(peer);
+ const assignedIds=()=>peer.locator('.tile').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('href')).sort());
+ const previousAssignments=await assignedIds();
+ await nav(peer,"Все инициативы");
  await choose(demo,'Роль замещения','validator');
  await choose(demo,'Заместитель','another');
  await choose(demo,'Область замещения','Документооборот');
@@ -124,6 +128,9 @@ try{
  await button(demo,'Применить').click();
  await visible(demo,'Для выбранного среза показатели не заполнены.');
  await button(demo,'Сбросить').click();
+ const breakdown=demo.locator('details').filter({hasText:'Дополнительная детализация по кварталам'});
+ await demo.getByRole('heading',{name:'Состав затрат',includeHidden:true}).waitFor({state:'attached'});
+ if(await breakdown.getAttribute('open')===null)await breakdown.locator('summary').click();
  await demo.getByRole('heading',{name:'Состав затрат'}).waitFor();
  const cumulative=label(demo,'Нарастающим итогом с начала года');
  await cumulative.check();
@@ -138,7 +145,7 @@ try{
  await row.getByRole('button',{name:'Отозвать'}).click();
  await row.filter({hasText:'Отозвано'}).waitFor();
  await assignments(peer);
- assert.equal(await peer.locator('.tile').filter({hasText:'Документооборот'}).count(),0);
+ assert.deepEqual(await assignedIds(),previousAssignments);
  for(const role of ['reader','lead','admin']){
   await choose(demo,'Роль замещения',role);
   await choose(demo,'Заместитель','another');

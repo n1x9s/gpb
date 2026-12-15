@@ -41,9 +41,17 @@ type PlanInput struct {
 	Revision *int64 `json:"expected_revision"`
 }
 type PlanView struct {
-	CanEdit bool           `json:"can_edit"`
-	Plan    *Plan          `json:"plan"`
-	History []PlanRevision `json:"history"`
+	CanEdit  bool              `json:"can_edit"`
+	Plan     *Plan             `json:"plan"`
+	History  []PlanRevision    `json:"history"`
+	Imported []ImportedAmounts `json:"imported"`
+}
+type ImportedAmounts struct {
+	Period        string `json:"period"`
+	Income        int64  `json:"income"`
+	Expense       int64  `json:"expense"`
+	IncomeSource  string `json:"income_source"`
+	ExpenseSource string `json:"expense_source"`
 }
 type PlanRevision struct {
 	Plan

@@ -188,6 +188,13 @@ func ValidatePrecheckOutput(data []byte, in PrecheckInput) (PrecheckResult, erro
 		if err = validateAIInput(top["ai_input"], in, result.RulesVersion); err != nil {
 			return PrecheckResult{}, err
 		}
+		var packet map[string]json.RawMessage
+		if err = json.Unmarshal(top["ai_input"], &packet); err != nil {
+			return PrecheckResult{}, err
+		}
+		if rows, ok := packet["imported"]; ok {
+			public["imported"] = rows
+		}
 		result.AIInput = append(json.RawMessage(nil), top["ai_input"]...)
 		result.Public, err = json.Marshal(public)
 		if err != nil {
@@ -422,7 +429,31 @@ func validateAIInputV1(input map[string]json.RawMessage, resultRules string, in 
 }
 
 func validateAIInputV2(input map[string]json.RawMessage, resultRules string, in PrecheckInput) error {
-	if err := requireExactKeys(input, v2Required); err != nil {
+	required := v2Required
+	if raw, ok := input["imported"]; ok {
+		required = append(append([]string{}, v2Required...), "imported")
+		var rows []struct {
+			Period        string `json:"period"`
+			Income        *int64 `json:"income"`
+			Expense       *int64 `json:"expense"`
+			IncomeSource  string `json:"income_source"`
+			ExpenseSource string `json:"expense_source"`
+		}
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.DisallowUnknownFields()
+		if d.Decode(&rows) != nil || len(rows) == 0 {
+			return fmt.Errorf("invalid money rows")
+		}
+		seen := map[string]bool{}
+		const limit = 1<<53 - 1
+		for _, r := range rows {
+			if r.Period == "" || seen[r.Period] || r.Income == nil || r.Expense == nil || *r.Expense < 0 || *r.Expense > limit || *r.Income > limit || *r.Income < -limit || r.IncomeSource == "" || r.ExpenseSource == "" {
+				return fmt.Errorf("invalid money period, amount or source")
+			}
+			seen[r.Period] = true
+		}
+	}
+	if err := requireExactKeys(input, required); err != nil {
 		return err
 	}
 	var rules, policy, methodologyRules, note string

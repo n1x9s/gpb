@@ -31,6 +31,31 @@ func (s Tasks) Precheck(ctx context.Context, u domain.User, id string) (json.Raw
 	if !a.Sensitive(u) {
 		return nil, domain.ErrForbidden
 	}
+	// Only the initiative owner is prompted for missing financial inputs.
+	if u.ID != v.Owner {
+		var view map[string]json.RawMessage
+		if json.Unmarshal(v.Data, &view) == nil {
+			var questions []json.RawMessage
+			if json.Unmarshal(view["questions"], &questions) == nil && len(questions) > 0 {
+				kept := questions[:0]
+				for _, q := range questions {
+					var item struct {
+						Code string `json:"code"`
+					}
+					if json.Unmarshal(q, &item) != nil || !strings.HasPrefix(item.Code, "money_") {
+						kept = append(kept, q)
+					}
+				}
+				if len(kept) != len(questions) {
+					view["questions"], err = json.Marshal(kept)
+					if err != nil {
+						return nil, err
+					}
+					return json.Marshal(view)
+				}
+			}
+		}
+	}
 	return v.Data, nil
 }
 

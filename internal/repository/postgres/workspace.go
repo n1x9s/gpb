@@ -58,18 +58,19 @@ func (s *Store) FinancialPlan(ctx context.Context, id string, u domain.User) (do
 	var v domain.PlanView
 	err := s.pool.QueryRow(ctx, `
  SELECT jsonb_build_object(
- 'can_edit',a.id IS NOT NULL AND i.created_by<>$2 AND $3 AND gpb_can_review($2,i.reviewer_id,i.department),
- 'plan',p.payload,
+ 'can_edit',a.id IS NOT NULL AND i.created_by<>$2 AND $3 AND gpb_can_review($2,i.reviewer_id,i.department) AND NOT (CASE WHEN jsonb_typeof(r.precheck->'imported')='array' THEN jsonb_array_length(r.precheck->'imported')>0 ELSE false END),
+ 'plan',CASE WHEN (CASE WHEN jsonb_typeof(r.precheck->'imported')='array' THEN jsonb_array_length(r.precheck->'imported')>0 ELSE false END) THEN NULL ELSE p.payload END,
+ 'imported',CASE WHEN jsonb_typeof(r.precheck->'imported')='array' THEN r.precheck->'imported' ELSE '[]'::jsonb END,
  'history',coalesce((SELECT jsonb_agg(f.payload || jsonb_build_object('actor',f.actor,'revision',f.revision,'version_no',v.version_no) ORDER BY f.revision DESC)
  FROM financial_plans f JOIN runs r ON r.id=f.run_id JOIN file_versions v ON v.id=r.version_id WHERE r.initiative_id=i.id),'[]'::jsonb))
- FROM initiatives i LEFT JOIN approved_manual_runs a ON a.id=i.id LEFT JOIN current_financial_plans p ON p.id=i.id
+ FROM initiatives i LEFT JOIN runs r ON r.id=i.current_task_id LEFT JOIN approved_manual_runs a ON a.id=i.id LEFT JOIN current_financial_plans p ON p.id=i.id
  WHERE i.id=$1 AND ($4 OR i.created_by=$2 OR ($3 AND gpb_can_review($2,i.reviewer_id,i.department)))`, id, u.ID, u.CanReview(), u.CanViewAll()).Scan(&v)
 	return v, translate(err)
 }
 
 func (q *transaction) SavePlan(ctx context.Context, u domain.User, c domain.Initiative, p domain.Plan) error {
-	var allowed, approved bool
-	if err := q.tx.QueryRow(ctx, `SELECT gpb_can_review($1,$2,$3),EXISTS(SELECT 1 FROM approved_manual_runs WHERE id=$4 AND run_id=$5)`, u.ID, c.ReviewerID, c.Department, c.ID, p.Task).Scan(&allowed, &approved); err != nil {
+	var allowed, approved, imported bool
+	if err := q.tx.QueryRow(ctx, `SELECT gpb_can_review($1,$2,$3),EXISTS(SELECT 1 FROM approved_manual_runs WHERE id=$4 AND run_id=$5),coalesce((SELECT CASE WHEN jsonb_typeof(precheck->'imported')='array' THEN jsonb_array_length(precheck->'imported')>0 ELSE false END FROM runs WHERE id=$5),false)`, u.ID, c.ReviewerID, c.Department, c.ID, p.Task).Scan(&allowed, &approved, &imported); err != nil {
 		return err
 	}
 	if !allowed {
@@ -77,6 +78,9 @@ func (q *transaction) SavePlan(ctx context.Context, u domain.User, c domain.Init
 	}
 	if !approved {
 		return domain.NewError(domain.Conflict, "approval_required", "Требуется ручное одобрение актуальной версии.")
+	}
+	if imported {
+		return domain.NewError(domain.Conflict, "imported_financials_present", "Данные уже извлечены из расчёта; ручной план недоступен.")
 	}
 	if _, err := q.tx.Exec(ctx, `INSERT INTO financial_plans(run_id,revision,actor,payload) VALUES ($1,$2,$3,$4)`, p.Task, c.Revision+1, u.ID, p); err != nil {
 		return err

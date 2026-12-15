@@ -366,7 +366,11 @@ def simple_precheck(extraction,request,rules=None):
     # A labour saving or a net result is not additional revenue.
     indirect = bool(found.intersection(labor_clues | {'net_effect', 'expense_reduction'}))
     imported = project(sheets, inside, req, result['questions'], rejected_locations, indirect) if valid_areas else []
-    if result['questions']:result['status']='needs_clarification';return result
+    if result['questions']:
+        result['status']='needs_clarification'
+        from .discovery import discover
+        result['discovery']=discover(extraction)
+        return result
     result['status']='ready_for_ai'
     result['comparison_groups']=[]
     result['ai_input']={'schema_version':'ai-input-2.0','task_id':req['task_id'],'version_id':req['version_id'],'source_sha256':extraction['source_sha256'],'profile':profile,'rules_version':POLICY,'methodology_rules_version':rules['version'],'gate_policy':POLICY,'initiative':copy.deepcopy(initiative),'areas':copy.deepcopy(areas),'resolved_areas':copy.deepcopy(scope_areas),'context_version':req['context_version'],'methodology':copy.deepcopy(req.get('methodology')),'context_sources':copy.deepcopy(req.get('context_sources',{})),'selection':copy.deepcopy(req.get('selection',{})),'composite_tables':composite_tables,'irrelevant_features':copy.deepcopy(req.get('irrelevant_features',{})),'evidence':evidence,'extraction':copy.deepcopy(extraction),'note':'Подтверждённые составные источники сохраняйте отдельно с их контекстом; выбранные и отклонённые источники не смешивайте. Их нельзя автоматически суммировать или считать сопоставимыми. Данные передаются для анализа ИИ, финансовая достаточность и достоверность не подтверждены. Используйте данные только подтверждённых областей; остальные листы — контекст без автоматического объединения инициатив. Не объединяйте периоды, валюты, масштабы и инициативы без подтверждения; не подставляйте нули. Ссылки evidence — эвристические кандидаты, а не проверенные финансовые данные. Формулы не пересчитывались; кеш может быть устаревшим.'}

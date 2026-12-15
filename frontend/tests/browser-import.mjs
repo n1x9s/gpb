@@ -19,7 +19,7 @@ async function login(page,user,password){
  await button(page,'Войти').click();
  await page.getByRole('link',{name:'Мои инициативы'}).waitFor();
 }
-async function check(area,missing=false){
+async function check(area,missing=false,scenario=1){
  const title='OCR '+area+' '+Date.now();
  await nav(author,'Мои инициативы');
  await button(author,'Новая инициатива').click();
@@ -32,16 +32,37 @@ async function check(area,missing=false){
  const url=author.url();
  await author.locator('#api-file').setInputFiles(book);
  await button(author,'Отправить файл на проверку').click();
- await author.getByLabel('Название инициативы для подтверждения').fill(title);
- await author.getByLabel('Источник подтверждения инициативы').fill('Учебный пример');
- await author.getByLabel(/Подтверждаю принадлежность/).check();
- await button(author,'Добавить область').click();
- await author.getByLabel('Лист 1').fill('OCR отчётность');
- await author.getByLabel('Диапазон 1').fill(area);
- await author.getByLabel('Источник области 1').fill('Учебная книга v5.1');
- await author.getByLabel('Подтверждаю область 1').check();
+ const chooser=author.getByRole('combobox',{name:'Инициатива из книги'});
+ await chooser.waitFor({timeout:30000});
+ assert.equal(await chooser.inputValue(),'');
+ assert.equal(await chooser.locator('option').count(),6);
+ await author.getByText('Листы книги',{exact:true}).click();
+ for(const sheet of ['О датасете','Свод','Автоматизация ввода данных','OCR отчётность','OCR отчётность ЮЛ','Проверка первичных документов']){
+   assert.ok((await author.locator('body').innerText()).includes(sheet));
+ }
+ await chooser.selectOption(String(scenario));
+ const preview=await author.locator('body').innerText();
+ for(const cell of [['E25','F25','G25','D13','K18'],['E4','F4','M16','M24'],['C21','H21'],['A8','A9'],['A16','A4:B5']][scenario]){
+   assert.ok(preview.includes(cell),'missing '+cell);
+ }
+ assert.match(preview,/условные денежные единицы/);
+ if(missing){
+   await author.getByText('Указать область вручную',{exact:true}).click();
+   await author.getByLabel('Название инициативы для подтверждения').fill(title);
+   await author.getByLabel('Источник подтверждения инициативы').fill('Учебный пример');
+   await author.getByLabel(/Подтверждаю принадлежность/).check();
+   await author.getByLabel('Диапазон 1').fill('B3:E4');
+   await author.getByLabel('Источник области 1').fill('Учебная книга v5.1');
+   await author.getByLabel('Подтверждаю область 1').check();
+ }
+ if(area==='cells'||area==='one-cell'){
+   await author.getByText('Исправить выбранные ячейки',{exact:true}).click();
+   await author.getByLabel('Ячейка дохода').fill('$E$4');
+   if(area==='cells')await author.getByLabel('Ячейка расхода').fill('F4');
+   await author.getByLabel(/Подтверждаю, что указанные ячейки/).check();
+ }
+ await button(author,'Подтвердить расчёт').click();
  const submit=button(author,'Сохранить уточнения и повторить проверку');
- await submit.click();
  if(missing){
    await author.getByLabel('Расход, ₽',{exact:true}).fill('12,34');
    assert.equal(await author.getByLabel('Доход, ₽',{exact:true}).count(),0);
@@ -51,6 +72,12 @@ async function check(area,missing=false){
  await author.getByRole('heading',{name:'Ручное рассмотрение'}).waitFor({timeout:30000});
  assert.equal(await button(author,'Сохранить решение').count(),0);
  console.log('PASS upload, scope and precheck',area);
+ if(scenario!==1){
+   await author.reload();
+   await author.getByRole('heading',{name:'Ручное рассмотрение'}).waitFor();
+   assert.equal(await author.getByText('Импортированные данные из расчёта',{exact:true}).count(),0);
+   return;
+ }
  await reviewer.goto(url);
  await reviewer.getByLabel('Комментарий',{exact:true}).fill('Проверено на учебном примере');
  await button(reviewer,'Сохранить решение').click();
@@ -62,25 +89,27 @@ async function check(area,missing=false){
  await author.reload();
  const rows=author.locator('article').filter({hasText:title});
  await rows.first().waitFor();
- assert.equal(await rows.count(),area==='A1:M35'?8:1);
+ assert.equal(await rows.count(),area==='full'?8:1);
  const display=(await rows.allTextContents()).join(' ').replace(/\s/g,'');
  assert.match(display,/2186,16/);
  assert.match(display,missing?/12,34/:/1323,92/);
  assert.match(display,missing?/2173,82/:/862,24/);
- assert.match(display,area==='A1:M35'?/!M16/:/!E4/);
+ assert.match(display,area==='full'?/!M16/:/!E4/);
  const [csv]=await Promise.all([author.waitForEvent('download'),button(author,'Скачать CSV').click()]);
  const exported=await readFile(await csv.path(),'utf8');
- assert.ok(exported.includes(title)&&exported.includes(missing?'Пример уточнения инициатора':area==='A1:M35'?'!M24':'!F4'));
+ assert.ok(exported.includes(title)&&exported.includes(missing?'Пример уточнения инициатора':area==='full'?'!M24':'!F4'));
  console.log('PASS review without retyping, reload, analytics, source and CSV',area);
 }
 try {
  await login(author,'demo','gpb-demo');
  await login(reviewer,'another','demo-another');
- await check('A1:M35');
- await check('B3:H4');
- await check('B3:E4',true);
+ await check('full');
+ await check('cells');
+ await check('one-cell');
+ await check('partial',true);
+ for(const i of [0,2,3,4]) await check('scenario-'+i,false,i);
  assert.deepEqual(errors,[]);
 } catch(e){
- for(const page of [author,reviewer])console.error(page.url(),(await page.locator('body').innerText()).slice(-800));
+ for(const page of [author,reviewer])console.error(page.url(),(await page.locator('body').innerText()).slice(0,2400));
  throw e;
 } finally {await browser.close()}

@@ -1646,6 +1646,18 @@ components:
               properties:
                 income: {$ref: '#/components/schemas/MoneyAnswer'}
                 expense: {$ref: '#/components/schemas/MoneyAnswer'}
+            money_cells:
+              type: object
+              required: [sheet, confirmed]
+              description: Подтверждённые адреса на одном листе; income или expense (или оба) обязательны. Пустые адреса не принимаются.
+              properties:
+                sheet: {type: string, minLength: 1}
+                income: {type: string, pattern: '^\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}$'}
+                expense: {type: string, pattern: '^\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}$'}
+                confirmed: {type: boolean, enum: [true]}
+              anyOf:
+              - required: [income]
+              - required: [expense]
     MoneyAnswer:
       type: object
       required: [value, source]
@@ -1705,6 +1717,42 @@ components:
           type: array
           description: Структурированные суммы в копейках по периодам и источникам.
           items: {$ref: '#/components/schemas/ImportedAmounts'}
+        discovery:
+          type: object
+          description: Варианты только при needs_clarification и только автору инициативы; related содержит связанные диапазоны того же листа.
+          required: [sheets, options]
+          properties:
+            sheets:
+              type: array
+              items:
+                type: object
+                required: [name, role]
+                properties:
+                  name: {type: string}
+                  role: {type: string}
+            options:
+              type: array
+              items:
+                type: object
+                required: [title, sheet, range, values, notes]
+                properties:
+                  title: {type: string}
+                  sheet: {type: string}
+                  range: {type: string}
+                  summary: {type: string}
+                  related: {type: array, items: {type: string}}
+                  notes: {type: array, items: {type: string}}
+                  values:
+                    type: array
+                    items:
+                      type: object
+                      required: [label, cell, value, period, unit]
+                      properties:
+                        label: {type: string}
+                        cell: {type: string}
+                        value: {type: string}
+                        period: {type: string}
+                        unit: {type: string}
         error:
           type: object
           nullable: true

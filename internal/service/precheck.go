@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/n1x9s/gpb/internal/domain"
@@ -12,6 +13,8 @@ import (
 )
 
 const maxPrecheckContext = 240 << 10
+
+var moneyCellCoordinate = regexp.MustCompile(`^\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}$`)
 
 type PrecheckRun struct {
 	ExpectedRevision *int64          `json:"expected_revision"`
@@ -31,10 +34,28 @@ func (s Tasks) Precheck(ctx context.Context, u domain.User, id string) (json.Raw
 	if !a.Sensitive(u) {
 		return nil, domain.ErrForbidden
 	}
+	var outer map[string]json.RawMessage
+	if json.Unmarshal(v.Data, &outer) != nil || outer == nil {
+		return nil, domain.NewError(domain.Unavailable, "invalid_precheck_result", "Результат предварительной проверки недоступен.")
+	}
+	var status string
+	if json.Unmarshal(outer["status"], &status) != nil || status != "needs_clarification" {
+		delete(outer, "discovery")
+	}
 	// Only the initiative owner is prompted for missing financial inputs.
 	if u.ID != v.Owner {
-		var view map[string]json.RawMessage
-		if json.Unmarshal(v.Data, &view) == nil {
+		view := outer
+		if view != nil {
+			delete(view, "discovery")
+			// Legacy/client context is not a second channel for the private discovery payload.
+			var contextFields map[string]json.RawMessage
+			if json.Unmarshal(view["context"], &contextFields) == nil && contextFields != nil {
+				delete(contextFields, "discovery")
+				view["context"], err = json.Marshal(contextFields)
+				if err != nil {
+					return nil, err
+				}
+			}
 			var questions []json.RawMessage
 			if json.Unmarshal(view["questions"], &questions) == nil && len(questions) > 0 {
 				kept := questions[:0]
@@ -51,12 +72,13 @@ func (s Tasks) Precheck(ctx context.Context, u domain.User, id string) (json.Raw
 					if err != nil {
 						return nil, err
 					}
-					return json.Marshal(view)
 				}
 			}
+			return json.Marshal(view)
 		}
+		return nil, domain.NewError(domain.Unavailable, "invalid_precheck_result", "Результат предварительной проверки недоступен.")
 	}
-	return v.Data, nil
+	return json.Marshal(outer)
 }
 
 func (s Tasks) StartPrecheck(ctx context.Context, r domain.Request, version string, in PrecheckRun) (domain.Accepted, error) {
@@ -125,7 +147,7 @@ func normalizePrecheckContext(raw json.RawMessage, initiativeID, versionID, vers
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		return nil, domain.NewError(domain.Unprocessable, "invalid_context", "Ожидается один JSON-объект контекста.")
 	}
-	for _, key := range []string{"task_id", "version_id", "context_version", "expected_initiative_id", "expected_sha256"} {
+	for _, key := range []string{"task_id", "version_id", "context_version", "expected_initiative_id", "expected_sha256", "discovery"} {
 		if _, forbidden := obj[key]; forbidden {
 			return nil, domain.NewError(domain.Unprocessable, "invalid_context", "Служебные идентификаторы задаёт сервер.")
 		}
@@ -153,6 +175,38 @@ func normalizePrecheckContext(raw json.RawMessage, initiativeID, versionID, vers
 	if value, ok := obj["areas"]; ok && value != nil {
 		if _, ok := value.([]any); !ok {
 			return nil, domain.NewError(domain.Unprocessable, "invalid_context", "Области должны быть списком.")
+		}
+	}
+	if value, ok := obj["money_cells"]; ok {
+		cells, ok := value.(map[string]any)
+		if !ok || cells == nil {
+			return nil, domain.NewError(domain.Unprocessable, "invalid_context", "Выбор ячеек должен быть объектом.")
+		}
+		for key := range cells {
+			if key != "sheet" && key != "income" && key != "expense" && key != "confirmed" {
+				return nil, domain.NewError(domain.Unprocessable, "invalid_context", "Неизвестное поле выбора ячеек.")
+			}
+		}
+		sheet, ok := cells["sheet"].(string)
+		if !ok || strings.TrimSpace(sheet) == "" {
+			return nil, domain.NewError(domain.Unprocessable, "invalid_context", "Укажите лист выбранных ячеек.")
+		}
+		confirmed, ok := cells["confirmed"].(bool)
+		if !ok || !confirmed {
+			return nil, domain.NewError(domain.Unprocessable, "invalid_context", "Подтвердите выбранные ячейки.")
+		}
+		count := 0
+		for _, key := range []string{"income", "expense"} {
+			if raw, exists := cells[key]; exists {
+				coordinate, ok := raw.(string)
+				if !ok || !moneyCellCoordinate.MatchString(coordinate) {
+					return nil, domain.NewError(domain.Unprocessable, "invalid_context", "Укажите непустой адрес ячейки в формате A1.")
+				}
+				count++
+			}
+		}
+		if count == 0 {
+			return nil, domain.NewError(domain.Unprocessable, "invalid_context", "Укажите ячейку дохода или расхода.")
 		}
 	}
 	if value, ok := obj["context_sources"]; ok && value != nil {

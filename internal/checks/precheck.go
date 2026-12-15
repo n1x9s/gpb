@@ -163,6 +163,13 @@ func ValidatePrecheckOutput(data []byte, in PrecheckInput) (PrecheckResult, erro
 		if !isJSONArray(top["questions"]) || json.Unmarshal(top["questions"], &questions) != nil || len(questions) == 0 {
 			return PrecheckResult{}, fmt.Errorf("needs_clarification requires questions")
 		}
+		if raw, ok := top["discovery"]; ok && !isJSONNull(raw) {
+			discovery, err := validateDiscovery(raw)
+			if err != nil {
+				return PrecheckResult{}, err
+			}
+			public["discovery"] = discovery
+		}
 		result.Public, err = json.Marshal(public)
 		if err != nil {
 			return PrecheckResult{}, err
@@ -204,6 +211,87 @@ func ValidatePrecheckOutput(data []byte, in PrecheckInput) (PrecheckResult, erro
 	default:
 		return PrecheckResult{}, fmt.Errorf("unknown status")
 	}
+}
+
+// Copy only the documented discovery fields, never arbitrary adapter data.
+// The endpoint further restricts this view to the initiative owner.
+func validateDiscovery(raw json.RawMessage) (map[string]any, error) {
+	invalid := func() (map[string]any, error) { return nil, fmt.Errorf("invalid discovery") }
+	if len(raw) > 256<<10 {
+		return invalid()
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(raw, &top) != nil || top == nil || !isJSONArray(top["sheets"]) || !isJSONArray(top["options"]) {
+		return invalid()
+	}
+	var sheets []map[string]json.RawMessage
+	var options []map[string]json.RawMessage
+	if json.Unmarshal(top["sheets"], &sheets) != nil || json.Unmarshal(top["options"], &options) != nil || len(sheets) > 100 || len(options) > 100 {
+		return invalid()
+	}
+	copyString := func(src map[string]json.RawMessage, dst map[string]any, key string, required bool) bool {
+		raw, ok := src[key]
+		if !ok {
+			return !required
+		}
+		var val string
+		if !decodeString(raw, &val) || len(val) > 4096 {
+			return false
+		}
+		dst[key] = val
+		return true
+	}
+	cleanSheets := make([]map[string]any, 0, len(sheets))
+	for _, src := range sheets {
+		dst := map[string]any{}
+		if src == nil || !copyString(src, dst, "name", true) || !copyString(src, dst, "role", true) {
+			return invalid()
+		}
+		cleanSheets = append(cleanSheets, dst)
+	}
+	cleanOptions := make([]map[string]any, 0, len(options))
+	for _, src := range options {
+		dst := map[string]any{}
+		if src == nil || !copyString(src, dst, "title", true) || !copyString(src, dst, "sheet", true) || !copyString(src, dst, "range", true) || !copyString(src, dst, "summary", false) || !isJSONArray(src["values"]) || !isJSONArray(src["notes"]) {
+			return invalid()
+		}
+		var values []map[string]json.RawMessage
+		var notes []string
+		if json.Unmarshal(src["values"], &values) != nil || json.Unmarshal(src["notes"], &notes) != nil || len(values) > 500 || len(notes) > 100 {
+			return invalid()
+		}
+		cleanValues := make([]map[string]any, 0, len(values))
+		for _, v := range values {
+			item := map[string]any{}
+			for _, key := range []string{"label", "cell", "value", "period", "unit"} {
+				if v == nil || !copyString(v, item, key, true) {
+					return invalid()
+				}
+			}
+			cleanValues = append(cleanValues, item)
+		}
+		for _, note := range notes {
+			if len(note) > 4096 {
+				return invalid()
+			}
+		}
+		dst["values"] = cleanValues
+		dst["notes"] = notes
+		if raw, ok := src["related"]; ok {
+			var related []string
+			if !isJSONArray(raw) || json.Unmarshal(raw, &related) != nil || len(related) > 100 {
+				return invalid()
+			}
+			for _, v := range related {
+				if strings.TrimSpace(v) == "" || len(v) > 4096 {
+					return invalid()
+				}
+			}
+			dst["related"] = related
+		}
+		cleanOptions = append(cleanOptions, dst)
+	}
+	return map[string]any{"sheets": cleanSheets, "options": cleanOptions}, nil
 }
 
 func sanitizePrecheck(top map[string]json.RawMessage, in PrecheckInput, status string, rules *string) map[string]any {

@@ -41,15 +41,8 @@ try {
   await page.getByRole('heading',{name:title}).waitFor();
   await page.locator('#api-file').setInputFiles({name:'demo.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:await (await import('node:fs/promises')).readFile(await file.path())});
   await button('Отправить файл на проверку').click();
-  await page.getByLabel('Название инициативы для подтверждения').fill(title);
-  await page.getByLabel('Источник подтверждения инициативы').fill('Учебный пример');
-  await page.getByLabel(/Подтверждаю принадлежность/).check();
-  await button('Добавить область').click();
-  await page.getByLabel('Лист 1').fill('Расчёт');
-  await page.getByLabel('Диапазон 1').fill('A1:C9');
-  await page.getByLabel('Источник области 1').fill('demo.xlsx');
-  await page.getByLabel('Подтверждаю область 1').check();
-  await button('Сохранить уточнения и повторить проверку').click();
+  await page.getByRole('combobox',{name:'Инициатива из книги'}).selectOption('0');
+  await button('Подтвердить расчёт').click();
   await page.getByRole('heading',{name:'Ручное рассмотрение'}).waitFor({timeout:45000});
   assert.equal(await button('Сохранить решение').count(),0);
   await page.locator('#api-message').fill('Проверьте расчёт времени');

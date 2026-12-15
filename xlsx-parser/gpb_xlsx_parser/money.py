@@ -3,6 +3,7 @@
 import re
 from decimal import Decimal, ROUND_HALF_UP
 from collections import defaultdict
+from .parser import unit_from, unknown_currency_scale
 
 LABEL = re.compile(
     r"^(доходная часть|доходы?|дополнительны[ей] доходы?|расходы?|затраты|дополнительные расходы|бюджет инициативы)(?:\s*[,(:]\s*|\s+)?(.*?)\)?$"
@@ -176,6 +177,23 @@ def project(sheets, inside, request, questions, rejected, indirect):
                 source = f"{sheet}!{coord}" + (" (кеш формулы)" if cell.get("formula") else "")
                 rows[sheet, period][key] = (abs(amount) if key == "expense" else amount, source)
 
+    if "money_cells" in request:
+        try:
+            explicit = _confirmed_cells(request["money_cells"], sheets, inside, rejected)
+            # A correction to one metric must not discard the known counterpart.
+            for identity, pair in explicit.items():
+                if len(pair) == 1 and not ambiguous and not missing_unit:
+                    for key, fact in rows.get(identity, {}).items():
+                        if key not in pair:
+                            if fact[1].split(" (")[0] == next(iter(pair.values()))[1].split(" (")[0]:
+                                raise ValueError("Укажите разные источники для дохода и расхода.")
+                            pair[key] = fact
+            rows = explicit
+        except ValueError as exc:
+            ask("money_scope", str(exc))
+            return []
+        return _finish(rows, request, questions, ask, placeholders, set())
+
     if indirect and not income_label:
         return []
     if len({s for s, p in rows}) > 1:
@@ -206,6 +224,10 @@ def project(sheets, inside, request, questions, rejected, indirect):
             "Доходы и расходы относятся к разным периодам. Выберите сопоставимые строки или отдельный период.",
         )
         return []
+    return _finish(rows, request, questions, ask, placeholders, absent)
+
+
+def _finish(rows, request, questions, ask, placeholders, absent):
     answers = request.get("money_answers", {})
     result = []
     for (_, period), pair in rows.items():
@@ -255,3 +277,81 @@ def project(sheets, inside, request, questions, rejected, indirect):
             if not q["candidates"]:
                 questions.remove(q)
     return result
+
+
+def _confirmed_cells(selection, sheets, inside, rejected):
+    """Use only the server snapshot and reject ambiguous or incompatible units."""
+    if (
+        not isinstance(selection, dict)
+        or selection.get("confirmed") is not True
+        or set(selection) - {"sheet", "income", "expense", "confirmed"}
+        or not isinstance(selection.get("sheet"), str)
+        or selection["sheet"] not in sheets
+    ):
+        raise ValueError("Подтвердите лист и адреса денежных ячеек.")
+    sheet = selection["sheet"]
+    cells = sheets[sheet]
+    grid = {(c["row"], c["column"]): c for c in cells.values() if inside(sheet, c["coordinate"])}
+
+    def text(r, c):
+        v = grid.get((r, c), {}).get("value")
+        return v.strip().lower() if isinstance(v, str) else ""
+
+    pair = {}
+    used = set()
+    periods = set()
+    for key in NAMES:
+        if key not in selection:
+            continue
+        raw = selection[key]
+        if not isinstance(raw, str) or not re.fullmatch(r"\$?[a-zA-Z]{1,3}\$?[1-9]\d{0,6}", raw):
+            raise ValueError("Укажите адрес ячейки в формате A1.")
+        coord = raw.upper().replace("$", "")
+        cell = cells.get(coord)
+        if not cell or not inside(sheet, coord) or (sheet, coord) in rejected:
+            raise ValueError(f"{coord}: ячейка отсутствует или находится вне подтверждённой области.")
+        if coord in used:
+            raise ValueError("Доход и расход должны ссылаться на разные ячейки.")
+        used.add(coord)
+        if cell.get("hidden_row") or cell.get("hidden_column") or cell.get("references", {}).get("external"):
+            raise ValueError(f"{coord}: скрытый или внешний источник недоступен.")
+        n = kopecks(cell.get("cached_value") if cell.get("formula") else cell.get("value"), 1)
+        if n is None:
+            raise ValueError(f"{coord}: нет сохранённого числа.")
+        r, c = cell["row"], cell["column"]
+        period = UNKNOWN
+        labels = [text(r - 1, c), text(r, c - 1), text(r, c + 1)]
+        for i in range(r - 1, max(0, r - 65), -1):
+            heading = text(i, c).upper()
+            if PERIOD.fullmatch(heading):
+                period = "Итого" if heading == "ИТОГО" else heading.replace("Т", "T")
+                break
+        for j in range(c - 1, max(0, c - 30), -1):
+            unit = text(r, j)
+            if scale(unit) or OTHER_UNIT.fullmatch(unit):
+                labels.append(unit)
+                break
+            if unit and not PERIOD.fullmatch(unit.upper()):
+                labels.append(unit)
+                break
+        if cell.get("type") in ("b", "e", "d") or cell.get("cached_type") in ("b", "e", "d"):
+            raise ValueError(f"{coord}: требуется денежная сумма.")
+        if "%" in cell.get("number_format", "") or any(
+            OTHER_UNIT.fullmatch(t)
+            or unknown_currency_scale(t)
+            or ((detected := unit_from(t)) is not None and scale(detected) != 1)
+            or re.search(r"(?<!\w)(?:тысяч|миллион|миллиард|триллион|трлн)\w*|\d\s*(?:₽|rub\b)", t)
+            or re.search(
+                r"(?:%|[$€]|(?<!\w)(?:у\.\s?е\.?|usd|eur|cny|gbp|тыс|млн|млрд|пше|шт|мин|час|чел)(?!\w))", t
+            )
+            for t in labels
+        ):
+            raise ValueError(f"{coord}: проверьте единицы. Нужна сумма в рублях без масштабирования.")
+        periods.add(period)
+        pair[key] = (
+            abs(n) if key == "expense" else n,
+            f"{sheet}!{coord} (выбор инициатора" + (", кеш формулы)" if cell.get("formula") else ")"),
+        )
+    if len(periods) != 1:
+        raise ValueError("Укажите значения за один период.")
+    return {(sheet, periods.pop()): pair}

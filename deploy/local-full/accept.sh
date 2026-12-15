@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
-export API_PORT=18090 DB_HOST=db
+export API_PORT=18090 DB_HOST=db DB_PORT=0
 project="gpb-accept-$(date +%s)-$$"
 accept_compose() {
   docker compose -p "$project" -f compose.yaml -f deploy/local-full/accept.yaml "$@"

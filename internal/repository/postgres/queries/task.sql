@@ -8,7 +8,16 @@ SELECT jsonb_build_object(
     'checkpoints', coalesce((
         SELECT jsonb_agg(jsonb_build_object('step', step, 'finished_at', finished_at) ORDER BY finished_at, step)
         FROM checkpoints WHERE run_id = t.id
-    ), '[]'::jsonb)
+    ), '[]'::jsonb),
+    'snapshot_current', (
+        t.id = i.current_task_id AND t.version_id = i.current_version_id AND
+        coalesce(t.card->>'title','') = i.title AND
+        coalesce(t.card->>'description','') = i.description AND
+        coalesce(t.card->>'department','') = i.department AND
+        coalesce(t.card->>'stage','') = i.stage AND
+        coalesce(t.card->>'process','') = i.process AND
+        coalesce(t.card->>'expected_outcome','') = i.expected_outcome
+    )
 ), i.created_by, v.version_no IS NULL, t.status
 FROM runs t
 JOIN initiatives i ON i.id = t.initiative_id

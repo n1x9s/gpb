@@ -19,6 +19,12 @@ func (q *transaction) VersionInitiative(ctx context.Context, version string) (st
 	return id, translate(err)
 }
 
+func (q *transaction) VersionSHA(ctx context.Context, version string) (string, error) {
+	var sha string
+	err := q.tx.QueryRow(ctx, "SELECT sha256 FROM file_versions WHERE id=$1", version).Scan(&sha)
+	return sha, translate(err)
+}
+
 func (q *transaction) InsertVersion(ctx context.Context, f domain.File, base string, book checks.Book, data []byte) error {
 	_, err := q.tx.Exec(ctx, `INSERT INTO file_versions(id,initiative_id,base_version_id,filename,size_bytes,sha256,uploaded_by,storage_key,workbook)
  VALUES($1,$2,NULLIF($3,'')::uuid,$4,$5,$6,$7,$8,$9)`, f.ID, f.Initiative, base, f.Filename, len(data), f.Hash, f.Owner, f.Key, book)
@@ -35,6 +41,7 @@ type Files interface {
 	Version(ctx context.Context, id string) (domain.View[*domain.FileVersion], error)
 	File(ctx context.Context, id string) (domain.File, error)
 	Payload(ctx context.Context, id string) ([]byte, error)
+	PrecheckInput(ctx context.Context, run string) (checks.PrecheckInput, error)
 }
 
 var _ Files = (*Store)(nil)

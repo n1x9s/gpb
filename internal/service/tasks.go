@@ -30,7 +30,7 @@ func (s Tasks) Rerun(ctx context.Context, r domain.Request, version string, in R
 		if c.Version != version || (in.Revision != nil && *in.Revision != c.Revision) {
 			return empty, domain.ErrRevision
 		}
-		run, err := tx.NewRun(ctx, c.Card, version, r.User.ID, "novelty")
+		run, err := tx.NewRun(ctx, c.Card, version, r.User.ID, "precheck")
 		if err != nil {
 			return empty, err
 		}
@@ -114,6 +114,16 @@ func (s Tasks) Review(ctx context.Context, r domain.Request, id string, in domai
 		}
 		if !finished {
 			return empty, domain.NewError(domain.Conflict, "result_not_ready", "Дождитесь заключения по этой версии.")
+		}
+		runCard, precheckStatus, err := tx.RunReviewState(ctx, in.Run)
+		if err != nil {
+			return empty, err
+		}
+		if !sameCardSnapshot(runCard, c.Card) {
+			return empty, domain.NewError(domain.Conflict, "snapshot_stale", "Карточка изменилась после запуска проверки. Выполните новую проверку актуальной карточки.")
+		}
+		if precheckStatus != "" && precheckStatus != "ready_for_ai" {
+			return empty, domain.NewError(domain.Conflict, "precheck_not_ready", "Предварительная проверка ещё не разрешает следующий этап.")
 		}
 		review, err := tx.InsertReview(ctx, c, in, r.User.ID)
 		if err != nil {

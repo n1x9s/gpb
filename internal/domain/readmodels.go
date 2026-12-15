@@ -51,10 +51,11 @@ type VersionSummary struct {
 // Historical report snapshots retain every field supplied by their method version.
 type CardDetail struct {
 	RegistryCard
-	Novelty    json.RawMessage  `json:"novelty"`
-	Finance    json.RawMessage  `json:"finance"`
-	HistoryURL string           `json:"history_url"`
-	Versions   []VersionSummary `json:"versions"`
+	Novelty         json.RawMessage  `json:"novelty"`
+	Finance         json.RawMessage  `json:"finance"`
+	HistoryURL      string           `json:"history_url"`
+	Versions        []VersionSummary `json:"versions"`
+	SnapshotCurrent *bool            `json:"snapshot_current"`
 }
 
 type FileVersion struct {
@@ -80,14 +81,16 @@ type VersionHistory struct {
 }
 
 type PreviousTask struct {
-	TaskID      string          `json:"task_id"`
-	Status      string          `json:"status"`
-	Step        string          `json:"step"`
-	Novelty     json.RawMessage `json:"novelty"`
-	Finance     json.RawMessage `json:"finance"`
-	BlockReason *string         `json:"block_reason"`
-	ErrorCode   *string         `json:"error_code"`
-	CreatedAt   time.Time       `json:"created_at"`
+	TaskID          string          `json:"task_id"`
+	Status          string          `json:"status"`
+	Step            string          `json:"step"`
+	Attempt         int             `json:"attempt"`
+	SnapshotCurrent bool            `json:"snapshot_current"`
+	Novelty         json.RawMessage `json:"novelty"`
+	Finance         json.RawMessage `json:"finance"`
+	BlockReason     *string         `json:"block_reason"`
+	ErrorCode       *string         `json:"error_code"`
+	CreatedAt       time.Time       `json:"created_at"`
 }
 
 type PreviousReview struct {
@@ -118,6 +121,7 @@ type TaskDetail struct {
 	CreatedAt        time.Time       `json:"created_at"`
 	FinishedAt       *time.Time      `json:"finished_at"`
 	Checkpoints      []Checkpoint    `json:"checkpoints"`
+	SnapshotCurrent  bool            `json:"snapshot_current"`
 }
 
 type Checkpoint struct {

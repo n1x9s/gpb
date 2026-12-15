@@ -26,7 +26,10 @@ func (q *transaction) LockRun(ctx context.Context, run string) (domain.RunState,
 }
 
 func (q *transaction) ResetRun(ctx context.Context, run string) error {
-	_, err := q.tx.Exec(ctx, "UPDATE runs SET status='queued',attempt=0,available_at=now(),finished_at=NULL,error_code=NULL,error_message=NULL WHERE id=$1", run)
+	_, err := q.tx.Exec(ctx, `UPDATE runs SET status='queued',attempt=0,available_at=now(),finished_at=NULL,error_code=NULL,error_message=NULL,
+ precheck=CASE WHEN step='precheck' THEN NULL ELSE precheck END,
+ precheck_ai_input=CASE WHEN step='precheck' THEN NULL ELSE precheck_ai_input END
+ WHERE id=$1`, run)
 	return err
 }
 
@@ -55,6 +58,7 @@ type Pipeline interface {
 	Batch(ctx context.Context, run, checkpoint string) (checks.Novelty, bool, error)
 	PublishedFiles(ctx context.Context, cursor string, limit int) ([]domain.File, error)
 	Payload(ctx context.Context, version string) ([]byte, error)
+	PrecheckInput(ctx context.Context, run string) (checks.PrecheckInput, error)
 }
 
 var _ Pipeline = (*Store)(nil)

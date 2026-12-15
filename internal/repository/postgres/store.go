@@ -41,13 +41,18 @@ type Tx interface {
 	VersionBelongs(ctx context.Context, version, initiative string) (bool, error)
 	InsertVersion(ctx context.Context, file domain.File, base string, book checks.Book, data []byte) error
 	VersionInitiative(ctx context.Context, version string) (string, error)
+	VersionSHA(ctx context.Context, version string) (string, error)
 	PublishVersion(ctx context.Context, version string) (string, error)
 	ActivateVersion(ctx context.Context, job domain.Job) error
 
 	NewRun(ctx context.Context, card domain.Card, version, actor, step string) (string, error)
+	SavePrecheckContext(ctx context.Context, run string, context []byte, previousTask string) (string, error)
+	SavePrecheckResult(ctx context.Context, run string, public, aiInput []byte) error
+	WaitClarification(ctx context.Context, run string) error
 	LockRun(ctx context.Context, run string) (domain.RunState, error)
 	ResetRun(ctx context.Context, run string) error
 	Completed(ctx context.Context, run string) (bool, error)
+	RunReviewState(ctx context.Context, run string) (domain.Card, string, error)
 	InsertReview(ctx context.Context, initiative domain.Initiative, review domain.Review, actor string) (string, error)
 
 	OwnsLease(ctx context.Context, job domain.Job) (bool, error)

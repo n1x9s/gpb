@@ -1,6 +1,15 @@
 SELECT to_jsonb(c) || jsonb_build_object(
     'novelty', task.novelty,
     'finance', task.finance,
+    'snapshot_current', CASE WHEN task.id IS NULL THEN NULL ELSE (
+        task.id = c.current_task_id AND task.version_id = c.current_version_id AND
+        coalesce(task.card->>'title','') = c.title AND
+        coalesce(task.card->>'description','') = c.description AND
+        coalesce(task.card->>'department','') = c.department AND
+        coalesce(task.card->>'stage','') = c.stage AND
+        coalesce(task.card->>'process','') = c.process AND
+        coalesce(task.card->>'expected_outcome','') = c.expected_outcome
+    ) END,
     'versions', coalesce((
         SELECT jsonb_agg(
             jsonb_build_object(

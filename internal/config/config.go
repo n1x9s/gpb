@@ -17,6 +17,8 @@ type Config struct {
 	ModelURL    string
 	ModelName   string
 	ModelKey    string
+	PrecheckDir string
+	PrecheckPy  string
 }
 
 func Load() (Config, error) {
@@ -29,6 +31,8 @@ func Load() (Config, error) {
 		ModelURL:    os.Getenv("LLM_BASE_URL"),
 		ModelName:   os.Getenv("LLM_MODEL"),
 		ModelKey:    os.Getenv("LLM_API_KEY"),
+		PrecheckDir: env("PRECHECK_ADAPTER_DIR", "python-adapter"),
+		PrecheckPy:  env("PRECHECK_PYTHON", "python3"),
 	}
 	// An empty connection string lets pgx use the standard PG* settings from Compose.
 	if cfg.DatabaseURL == "" && os.Getenv("PGHOST") == "" {

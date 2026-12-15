@@ -17,12 +17,14 @@ type Pipeline struct {
 	Repo        postgres.Pipeline
 	Archive     storage.Archive
 	Analyzer    checks.Analyzer
+	Precheck    checks.PrecheckRunner
 	ModelName   string
 	MaxAttempts int
 }
 
 type StepResult struct {
 	Publication map[string]string
+	Precheck    *checks.PrecheckResult
 	Novelty     *checks.Novelty
 	Finance     *checks.Finance
 }
@@ -42,6 +44,19 @@ func (p *Pipeline) Execute(ctx context.Context, j domain.Job) (StepResult, error
 			return result, err
 		}
 		result.Publication = map[string]string{"sha256": f.Hash, "storage_key": f.Key}
+	case "precheck":
+		if p.Precheck == nil {
+			return result, nil
+		}
+		in, err := p.Repo.PrecheckInput(ctx, j.ID)
+		if err != nil {
+			return result, err
+		}
+		outcome, err := p.Precheck.Run(ctx, in)
+		if err != nil {
+			return result, err
+		}
+		result.Precheck = &outcome
 	case "novelty":
 		n, err := p.compareRegistry(ctx, j)
 		if err != nil {
@@ -77,6 +92,7 @@ func (p *Pipeline) Finish(ctx context.Context, j domain.Job, result StepResult, 
 			return p.failure(ctx, tx, j, cause, duration)
 		}
 		status, next := "completed", "done"
+		advance := true
 		model := ""
 		var output any
 		details := map[string]any{"step": j.Step, "attempt": j.Attempt, "duration_ms": duration.Milliseconds()}
@@ -99,7 +115,53 @@ func (p *Pipeline) Finish(ctx context.Context, j domain.Job, result StepResult, 
 			if err = tx.ActivateVersion(ctx, j); err != nil {
 				return err
 			}
-			status, next, output = "queued", "novelty", result.Publication
+			nextStep := "novelty"
+			if p.Precheck != nil {
+				nextStep = "precheck"
+			}
+			status, next, output = "queued", nextStep, result.Publication
+		case "precheck":
+			if result.Precheck == nil {
+				status, next = "queued", "novelty"
+				break
+			}
+			pr := result.Precheck
+			if err := tx.SavePrecheckResult(ctx, j.ID, pr.Public, pr.AIInput); err != nil {
+				return err
+			}
+			details["status"] = pr.Status
+			if pr.RulesVersion != "" {
+				details["rules_version"] = pr.RulesVersion
+			}
+			switch pr.Status {
+			case "ready_for_ai":
+				output = pr.Public
+				status, next = "queued", "novelty"
+			case "needs_clarification":
+				output = pr.Public
+				if err := tx.WaitClarification(ctx, j.ID); err != nil {
+					return err
+				}
+				advance = false
+				status = "waiting_clarification"
+			case "processing_failed":
+				code, message := "precheck_failed", "Технически не удалось выполнить предварительную проверку."
+				if pr.Error != nil {
+					if pr.Error.Code != "" {
+						code = pr.Error.Code
+					}
+					if pr.Error.Message != "" {
+						message = pr.Error.Message
+					}
+				}
+				details["code"] = code
+				if err := tx.FailStep(ctx, j, "failed", code, message, 0); err != nil {
+					return err
+				}
+				return tx.Audit(ctx, jobEvent(j, "precheck_failed", "Предварительная проверка завершилась техническим сбоем.", details))
+			default:
+				return checks.Invalid("invalid_precheck_result", "Некорректный статус предварительной проверки.")
+			}
 		case "novelty":
 			n := result.Novelty
 			output = n
@@ -145,8 +207,10 @@ func (p *Pipeline) Finish(ctx context.Context, j domain.Job, result StepResult, 
 		if err = tx.Checkpoint(ctx, j.ID, j.Step, map[string]any{"output": output, "model": model, "method": checks.MethodVersion}); err != nil {
 			return err
 		}
-		if err = tx.Advance(ctx, j.ID, next, status); err != nil {
-			return err
+		if advance {
+			if err = tx.Advance(ctx, j.ID, next, status); err != nil {
+				return err
+			}
 		}
 		return tx.Audit(ctx, jobEvent(j, "step_completed", "Завершён шаг "+j.Step, details))
 	})

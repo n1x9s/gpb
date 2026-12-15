@@ -184,6 +184,9 @@ paths:
                       - $ref: '#/components/schemas/Finance'
                     history_url:
                       type: string
+                    snapshot_current:
+                      type: boolean
+                      nullable: true
                     versions:
                       type: array
                       items:
@@ -381,6 +384,38 @@ paths:
                 format: binary
         default:
           $ref: '#/components/responses/Error'
+  /file-versions/{id}/precheck-runs:
+    post:
+      summary: Сохранить уточнения и запустить новую предварительную проверку версии
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Повтор того же запроса от того же пользователя возвращает первый ответ.
+        schema:
+          type: string
+          maxLength: 160
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrecheckRequest'
+      responses:
+        '202':
+          description: Новый прогон предварительной проверки поставлен в очередь
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        default:
+          $ref: '#/components/responses/Error'
   /file-versions/{id}/tasks:
     post:
       summary: Начать новую проверку активной версии
@@ -452,6 +487,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
+        default:
+          $ref: '#/components/responses/Error'
+  /tasks/{id}/precheck:
+    get:
+      summary: Публичное состояние предварительной проверки запуска без ai_input
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Статус gate, вопросы, черновой выбор и сохранённый контекст пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Precheck'
         default:
           $ref: '#/components/responses/Error'
   /tasks/{id}/retry:
@@ -748,6 +802,7 @@ components:
           enum:
           - queued
           - running
+          - waiting_clarification
           - completed
           - failed
           nullable: true
@@ -960,12 +1015,14 @@ components:
           enum:
           - queued
           - running
+          - waiting_clarification
           - completed
           - failed
         step:
           type: string
           enum:
           - publish
+          - precheck
           - novelty
           - finance
           - done
@@ -1009,6 +1066,9 @@ components:
           type: string
           format: uuid
           nullable: true
+        snapshot_current:
+          type: boolean
+          description: Запуск относится к текущей версии и снимку полей карточки; не является разрешением решения.
     Accepted:
       type: object
       properties:
@@ -1026,6 +1086,7 @@ components:
           enum:
           - queued
           - running
+          - waiting_clarification
           - completed
           - failed
         publication_status:
@@ -1034,11 +1095,15 @@ components:
           type: string
           enum:
           - publish
+          - precheck
           - novelty
           - finance
           - done
         status_url:
           type: string
+        context_version:
+          type: string
+          description: Версия серверного снимка контекста для нового запуска.
     Version:
       type: object
       properties:
@@ -1073,6 +1138,82 @@ components:
           type: string
           format: date-time
           nullable: true
+    PrecheckRequest:
+      type: object
+      required:
+      - expected_revision
+      - previous_task_id
+      - context
+      properties:
+        expected_revision:
+          type: integer
+        previous_task_id:
+          type: string
+          format: uuid
+        context:
+          type: object
+          description: Пользовательский снимок уточнений; серверные identity, context_version и хеш подставляет сервер.
+    Precheck:
+      type: object
+      required:
+      - task_id
+      - initiative_id
+      - version_id
+      - status
+      - questions
+      description: Публичное представление gate без внутреннего ai_input и полной книги.
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        initiative_id:
+          type: string
+          format: uuid
+        version_id:
+          type: string
+          format: uuid
+        source_sha256:
+          type: string
+          nullable: true
+        context_version:
+          type: string
+          nullable: true
+        rules_version:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+          - pending
+          - needs_clarification
+          - processing_failed
+          - ready_for_ai
+          description: ready_for_ai — только допуск к следующему этапу, не финансовый вердикт.
+        questions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        draft_selection:
+          type: object
+          additionalProperties: true
+        composite_tables:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        error:
+          type: object
+          nullable: true
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+        context:
+          type: object
+          nullable: true
+          description: Сохранённый пользовательский снимок контекста либо null при пустом контексте.
     ReviewInput:
       type: object
       properties:

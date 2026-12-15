@@ -96,13 +96,14 @@ type EditResult struct {
 }
 
 type Accepted struct {
-	Task        string `json:"task_id"`
-	Version     string `json:"version_id,omitempty"`
-	Initiative  string `json:"initiative_id,omitempty"`
-	Status      string `json:"processing_status"`
-	Publication string `json:"publication_status,omitempty"`
-	Step        string `json:"step,omitempty"`
-	URL         string `json:"status_url,omitempty"`
+	Task           string `json:"task_id"`
+	Version        string `json:"version_id,omitempty"`
+	Initiative     string `json:"initiative_id,omitempty"`
+	Status         string `json:"processing_status"`
+	Publication    string `json:"publication_status,omitempty"`
+	Step           string `json:"step,omitempty"`
+	URL            string `json:"status_url,omitempty"`
+	ContextVersion string `json:"context_version,omitempty"`
 }
 
 type ReviewResult struct {

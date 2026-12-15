@@ -14,6 +14,8 @@ x-service: &service
     PGSSLMODE: disable
     FILES_DIR: /data/files
     SEED_FILE: ${SEED_FILE:-}
+    PRECHECK_ADAPTER_DIR: /app/python-adapter
+    PRECHECK_PYTHON: python3
     APP_USERS: ${APP_USERS:-author:author:demo-author,reviewer:reviewer:demo-reviewer,manager:manager:demo-manager}
 services:
   db:

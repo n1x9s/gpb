@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 
 	"github.com/n1x9s/gpb/internal/domain"
 )
@@ -65,6 +66,7 @@ type Tasks interface {
 	Transactions
 	Task(ctx context.Context, id string) (domain.View[*domain.TaskDetail], error)
 	Logs(ctx context.Context, id string) (domain.View[[]domain.AuditEntry], error)
+	Precheck(ctx context.Context, id string) (domain.View[json.RawMessage], error)
 }
 
 var _ Tasks = (*Store)(nil)

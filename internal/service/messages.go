@@ -32,7 +32,11 @@ func (s Initiatives) AddMessage(ctx context.Context, req domain.Request, id stri
 		if err != nil {
 			return empty, err
 		}
-		if !req.User.CanView(card.Owner, card.ReviewerID) {
+		a, err := tx.Access(ctx, id, req.User)
+		if err != nil {
+			return empty, err
+		}
+		if !a.Sensitive(req.User) && req.User.Role != domain.Manager {
 			return empty, domain.ErrForbidden
 		}
 		if card.Version != in.VersionID {

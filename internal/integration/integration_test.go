@@ -74,7 +74,7 @@ func newIntegration(t *testing.T) *integration {
 	if err = h.repo.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := httpapi.New(service.Initiatives{Repo: h.repo}, service.Files{Repo: h.repo, Archive: archive}, service.Tasks{Repo: h.repo}, h.repo.Ping, "ann:author:pw,other:author:pw,rev:reviewer:pw,rev2:reviewer:pw,mgr:manager:pw")
+	srv, err := httpapi.New(service.Initiatives{Repo: h.repo}, service.Files{Repo: h.repo, Archive: archive}, service.Tasks{Repo: h.repo}, h.repo.Ping, "ann:author:pw,other:author:pw,rev:reviewer:pw,rev2:reviewer+workspace:pw,mgr:manager:pw")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -59,8 +59,8 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, u domain.User) err
 		return err
 	}
 	filter.Participation = q.Get("participation")
-	if filter.Participation != "" && filter.Participation != "author" && filter.Participation != "reviewer" {
-		return domain.NewError(domain.Invalid, "invalid_participation", "Допустимы author и reviewer.")
+	if filter.Participation != "" && filter.Participation != "author" && filter.Participation != "reviewer" && filter.Participation != "observer" {
+		return domain.NewError(domain.Invalid, "invalid_participation", "Допустимы author, reviewer и observer.")
 	}
 	filter.Actor = u.ID
 	page, err := pagination(q)
@@ -84,6 +84,17 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request, u domain.User
 	filter, err := parseFilter(r.URL.Query())
 	if err != nil {
 		return err
+	}
+	q := r.URL.Query()
+	filter.Team = strings.TrimSpace(q.Get("team"))
+	for key, ptr := range map[string]*int{"effect_year": &filter.EffectYear, "launch_year": &filter.LaunchYear, "quarter": &filter.Quarter} {
+		if raw := q.Get(key); raw != "" {
+			n, e := strconv.Atoi(raw)
+			if e != nil || (key == "quarter" && (n < 1 || n > 4)) || (key != "quarter" && (n < 1900 || n > 2200)) {
+				return domain.NewError(domain.Invalid, "invalid_period", "Проверьте год и квартал.")
+			}
+			*ptr = n
+		}
 	}
 	result, err := s.initiatives.Analytics(r.Context(), u, filter)
 	return reply(w, http.StatusOK, result, err)

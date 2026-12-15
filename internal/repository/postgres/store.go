@@ -27,6 +27,8 @@ type Store struct{ pool *pgxpool.Pool }
 
 // Tx contains writes and locking reads that must succeed or roll back together.
 type Tx interface {
+	SaveDirection(context.Context, domain.User, domain.DirectionInput, bool) (domain.Direction, error)
+	SavePlan(context.Context, domain.User, domain.Initiative, domain.Plan) error
 	LockKey(ctx context.Context, actor, operation, key string) (string, domain.Reply, bool, error)
 	SaveKey(ctx context.Context, actor, operation, key, hash string, reply domain.Reply) error
 	Audit(ctx context.Context, event domain.Event) error
@@ -38,6 +40,11 @@ type Tx interface {
 	UpdateCard(ctx context.Context, card domain.Card) error
 	HasHumanClarification(ctx context.Context, initiative string) (bool, error)
 	InsertMessage(ctx context.Context, initiative, version, actor, text string) (domain.Message, error)
+	CanGrant(ctx context.Context, user domain.User, role, scope string) (bool, error)
+	InsertDelegation(ctx context.Context, user domain.User, in domain.NewDelegation) (domain.Delegation, error)
+	RevokeDelegation(ctx context.Context, id string, user domain.User) error
+	SetObservers(ctx context.Context, id string, items []string) error
+	Access(ctx context.Context, initiative string, user domain.User) (domain.InitiativeAccess, error)
 	SetCurrentRun(ctx context.Context, initiative, run string) error
 
 	VersionBelongs(ctx context.Context, version, initiative string) (bool, error)

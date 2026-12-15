@@ -24,7 +24,11 @@ func (s Tasks) Rerun(ctx context.Context, r domain.Request, version string, in R
 		if err != nil {
 			return empty, err
 		}
-		if !r.User.CanRun(c.Owner, c.ReviewerID) {
+		a, err := tx.Access(ctx, id, r.User)
+		if err != nil {
+			return empty, err
+		}
+		if !r.User.CanWrite(c.Owner) && !a.CanReview {
 			return empty, domain.ErrForbidden
 		}
 		if c.Version != version || (in.Revision != nil && *in.Revision != c.Revision) {
@@ -49,8 +53,21 @@ func (s Tasks) Get(ctx context.Context, u domain.User, id string, completed bool
 	if err != nil {
 		return nil, err
 	}
-	if !u.CanView(v.Owner, v.Reviewer) || (v.Draft && !u.CanReadFile(v.Owner, v.Reviewer)) {
+	a, err := s.Repo.Access(ctx, v.Data.InitiativeID, u)
+	if err != nil {
+		return nil, err
+	}
+	if !a.Visible(u) || (v.Draft && !a.Sensitive(u)) {
 		return nil, domain.ErrForbidden
+	}
+	if a.ObserverOnly(u) {
+		if completed {
+			return nil, domain.ErrForbidden
+		}
+		v.Data.Finance = nil
+		v.Data.Novelty = nil
+		v.Data.ResultID = nil
+		v.Data.ErrorMessage = nil
 	}
 	if completed && v.Status != "completed" {
 		return nil, domain.NewError(domain.Conflict, "result_not_ready", "Итог пока отсутствует. Состояние и причина технического сбоя доступны в карточке задачи.")
@@ -66,7 +83,11 @@ func (s Tasks) Logs(ctx context.Context, u domain.User, id string) ([]domain.Aud
 	if err != nil {
 		return nil, err
 	}
-	if !u.CanReadFile(v.Owner, v.Reviewer) {
+	a, err := s.Repo.Access(ctx, v.Initiative, u)
+	if err != nil {
+		return nil, err
+	}
+	if !a.Sensitive(u) {
 		return nil, domain.ErrForbidden
 	}
 	if !u.CanViewAll() {
@@ -88,7 +109,11 @@ func (s Tasks) Retry(ctx context.Context, r domain.Request, run string) (domain.
 		if err != nil {
 			return empty, err
 		}
-		if !r.User.CanRun(card.Owner, card.ReviewerID) {
+		a, err := tx.Access(ctx, initiativeID, r.User)
+		if err != nil {
+			return empty, err
+		}
+		if !r.User.CanWrite(card.Owner) && !a.CanReview {
 			return empty, domain.ErrForbidden
 		}
 		state, err := tx.LockRun(ctx, run)
@@ -144,7 +169,11 @@ func (s Tasks) Review(ctx context.Context, r domain.Request, id string, in domai
 		if c.Owner == r.User.ID {
 			return empty, domain.NewError(domain.Forbidden, "self_review_forbidden", "Автор не может проверять свою инициативу.")
 		}
-		if c.ReviewerID == "" || c.ReviewerID != r.User.ID {
+		a, err := tx.Access(ctx, id, r.User)
+		if err != nil {
+			return empty, err
+		}
+		if !a.CanReview {
 			return empty, domain.NewError(domain.Forbidden, "reviewer_not_assigned", "Решение доступно назначенному валидатору.")
 		}
 		if c.Version != in.Version || c.Run != in.Run || c.Revision != *in.Revision {
@@ -166,6 +195,14 @@ func (s Tasks) Review(ctx context.Context, r domain.Request, id string, in domai
 		}
 		if (in.ReviewMode == "manual_without_ai" && precheckStatus != "ready_for_ai") || (in.ReviewMode == "ai" && precheckStatus != "" && precheckStatus != "ready_for_ai") {
 			return empty, domain.NewError(domain.Conflict, "precheck_not_ready", "Предварительная проверка ещё не разрешает следующий этап.")
+		}
+		// Recheck at the write boundary in case an active delegation just expired.
+		a, err = tx.Access(ctx, id, r.User)
+		if err != nil {
+			return empty, err
+		}
+		if !a.CanReview {
+			return empty, domain.NewError(domain.Forbidden, "reviewer_not_assigned", "Срок замещения истёк или доступ отозван.")
 		}
 		review, err := tx.InsertReview(ctx, c, in, r.User.ID)
 		if err != nil {

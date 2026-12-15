@@ -19,3 +19,4 @@ describe('analytics CSV',()=>{
   expect(csv).not.toContain('"=cmd"');
  });
 });
+it('includes each manual-plan component with launch and effect year',()=>{const csv=analyticsCsv({total:1,without_amount:1,counts:[],effects:[],monthly:[],financial:[{effect_year:2026,launch_year:2025,quarter:2,quarter_complete:true,team:'=cmd',department:'Отдел',income:0,payroll:100,infrastructure:200,equipment:300,hiring:400,initiatives:1}]});expect(csv).toContain('"Показатели • Доход";"";"Отдел";"\'=cmd";"Квартал 2";"1";"0,00 ₽";"2025";"2026"');expect(csv).toContain('"Показатели • Найм"');expect(csv).toContain('Результаты модельной проверки • Без денежной суммы')});

@@ -11,12 +11,13 @@ export function csvCell(value: string | number): string {
 
 export function analyticsCsv(data: Analytics): string {
   const rows: Array<Array<string | number>> = [
-    ['Раздел', 'Статус', 'Подразделение', 'Стадия / вид', 'Период', 'Количество', 'Сумма'],
+    ['Раздел', 'Статус', 'Подразделение', 'Стадия / вид', 'Период', 'Количество', 'Сумма', 'Год запуска', 'Год эффекта', 'Полнота квартала'],
     ['Всего инициатив', '', '', '', '', data.total, ''],
-    ['Без денежной суммы', '', '', '', '', data.without_amount, ''],
+    ['Результаты модельной проверки • Без денежной суммы', '', '', '', '', data.without_amount, ''],
     ...data.counts.map(row => ['Количество инициатив', row.status, row.department, row.stage, '', row.initiatives, '']),
-    ...data.effects.map(row => ['Денежный эффект', row.status, row.department, row.kind, row.period, row.initiatives, money(row.total_kopecks)]),
+    ...data.effects.map(row => ['Результаты модельной проверки • Денежный эффект', row.status, row.department, row.kind, row.period, row.initiatives, money(row.total_kopecks)]),
     ...data.monthly.map(row => ['Инициативы по месяцам создания', '', '', '', row.month, row.initiatives, '']),
+    ...(data.financial??[]).flatMap(row => ([['Доход',row.income],['Оплата труда',row.payroll],['Инфраструктура',row.infrastructure],['Оборудование',row.equipment],['Найм',row.hiring]] as Array<[string,number]>).map(([name,value]) => ['Показатели • '+name,'',row.department,row.team,`Квартал ${row.quarter}`,row.initiatives,money(value),row.launch_year,row.effect_year,row.quarter_complete?'Полный':'Не подтверждена'])),
   ];
   return '\uFEFF' + rows.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
 }

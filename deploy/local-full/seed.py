@@ -33,7 +33,7 @@ def workbook():
     return stream.getvalue()
 
 
-def request(user, path, data=None):
+def request(user, path, data=None, method=None):
     token = base64.b64encode(f"{user}:{password}".encode()).decode()
     headers = {"Authorization": f"Basic {token}", "Idempotency-Key": uuid.uuid4().hex}
     if isinstance(data, bytes):
@@ -46,7 +46,7 @@ def request(user, path, data=None):
         headers["Content-Type"] = "application/json"
         data = json.dumps(data).encode()
     url = "http://127.0.0.1:8080/api/v1/" + path
-    with urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=12) as res:
+    with urllib.request.urlopen(urllib.request.Request(url, data, headers, method=method), timeout=12) as res:
         return json.load(res)
 
 
@@ -61,10 +61,12 @@ def await_status(user, task, expected):
     raise TimeoutError(task)
 
 
-def example(author, reviewer, title):
+def example(author, reviewer, title, *, new_only=False):
     key = urllib.parse.urlencode({"q": title, "participation": "author"})
     matches = request(author, "initiatives?" + key)["items"]
     card = next((item for item in matches if item["title"] == title), None)
+    if new_only and card is not None:
+        return None
     if card is None:
         card = request(author, "initiatives", {
             "title": title, "department": "Документооборот", "stage": "pilot",
@@ -107,11 +109,69 @@ def example(author, reviewer, title):
         })
         await_status(author, run["task_id"], {"waiting_manual_review"})
     print("Готово:", title)
+    if new_only:
+        return route, run["task_id"]
+
+
+def seed_workspace():
+    names = {row["name"] for row in request("demo", "directions")["items"]}
+    if "Документооборот" not in names:
+        request("demo", "directions", {"name": "Документооборот", "code": "DOC",
+                "lead": "demo", "active": True})
+
+    title = "Контроль качества документов"
+    if not any(row["title"] == title for row in request("anna", "initiatives?" +
+            urllib.parse.urlencode({"q": title, "participation": "author"}))["items"]):
+        card = request("anna", "initiatives", {
+            "title": title, "reviewer_id": "ivan", "department": "Документооборот",
+            "description": "Учебная карточка для наблюдения за проверкой коллег.", "stage": "pilot",
+        })
+        path = "initiatives/" + card["id"]
+        request("anna", path + "/observers", {
+            "items": ["demo"], "expected_revision": request("anna", path)["revision"],
+        }, "PUT")
+        request("anna", path + "/messages", {"text": "Подготовили документы к проверке."})
+
+
+def seed_analytics():
+    # The figures are synthetic and never inferred from the training spreadsheet.
+    title = "Учебная аналитика обработки заявок"
+    created = example("ivan", "demo", title, new_only=True)
+    if not created:
+        return
+    path, task_id = created
+    card = request("demo", path)
+    if card["current_task_id"] != task_id:
+        return
+    marker = "Учебное решение для демонстрации аналитики"
+    if card["processing_status"] == "waiting_manual_review":
+        request("demo", path + "/reviews", {
+            "version_id": card["current_version_id"], "task_id": card["current_task_id"],
+            "expected_revision": card["revision"], "decision": "approved",
+            "comment": marker, "review_mode": "manual_without_ai",
+        })
+        card = request("demo", path)
+    info = request("demo", path + "/financial-plan")
+    if info["history"] or not info["can_edit"]:
+        return
+    reviews = request("demo", path + "/history")["versions"][0]["reviews"]
+    if not any(r["run_id"] == card["current_task_id"] and r["comment"] == marker for r in reviews):
+        return
+    request("demo", path + "/financial-plan", {
+        "task_id": card["current_task_id"], "expected_revision": card["revision"],
+        "source": "Синтетические данные для демонстрации графика",
+        "team": "Операционная команда", "launch_year": 2025, "effect_year": 2026,
+        "quarters": [
+            {"quarter": q, "income": income * 100, "payroll": 80000000,
+             "infrastructure": 30000000, "equipment": 20000000, "hiring": 20000000}
+            for q, income in enumerate([1500000, 2500000, 3500000, 4500000], 1)
+        ],
+    }, "PUT")
 
 
 if __name__ == "__main__":
     password = secrets.token_urlsafe(32)
-    accounts = ",".join(f"{name}:reviewer:{password}" for name in ("demo", "anna", "ivan"))
+    accounts = f"demo:reviewer+workspace:{password},anna:reviewer:{password},ivan:reviewer:{password}"
     api = subprocess.Popen(["registry", "api"], env=dict(os.environ, APP_USERS=accounts))
     try:
         for _ in range(60):
@@ -124,6 +184,8 @@ if __name__ == "__main__":
                 time.sleep(0.5)
         else:
             raise TimeoutError("API startup")
+        seed_workspace()
+        seed_analytics()
         example("demo", "anna", "Распознавание входящих договоров")
         example("anna", "demo", "Автоматизация сверки счетов")
         example("ivan", "demo", "Проверка заявлений клиентов")

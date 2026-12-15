@@ -54,6 +54,9 @@ func (s *Server) Handler() http.Handler {
 	bind("GET /api/v1/me", func(w http.ResponseWriter, r *http.Request, u domain.User) error { respond(w, 200, u); return nil })
 	bind("GET /api/v1/validators", s.validators)
 	bind("GET /api/v1/users", s.userList)
+	bind("GET /api/v1/delegations", s.listDelegations)
+	bind("POST /api/v1/delegations", s.createDelegation)
+	bind("DELETE /api/v1/delegations/{id}", s.revokeDelegation)
 	bind("POST /api/v1/initiatives", s.create)
 	bind("GET /api/v1/initiatives", s.list)
 	bind("GET /api/v1/initiatives/{id}", s.detail)
@@ -64,6 +67,8 @@ func (s *Server) Handler() http.Handler {
 	bind("POST /api/v1/initiatives/{id}/messages", s.addMessage)
 	bind("GET /api/v1/initiatives/{id}/role-transfers", s.roleTransfers)
 	bind("POST /api/v1/initiatives/{id}/role-transfers", s.transferRole)
+	bind("GET /api/v1/initiatives/{id}/observers", s.observers)
+	bind("PUT /api/v1/initiatives/{id}/observers", s.setObservers)
 	bind("GET /api/v1/file-versions/{id}", s.version)
 	bind("GET /api/v1/file-versions/{id}/download", s.download)
 	bind("POST /api/v1/file-versions/{id}/tasks", s.rerun)
@@ -75,6 +80,11 @@ func (s *Server) Handler() http.Handler {
 	bind("POST /api/v1/tasks/{id}/retry", s.retry)
 	bind("POST /api/v1/initiatives/{id}/reviews", s.review)
 	bind("GET /api/v1/analytics", s.analytics)
+	bind("GET /api/v1/directions", s.directions)
+	bind("POST /api/v1/directions", s.saveDirection)
+	bind("PATCH /api/v1/directions/{code}", s.saveDirection)
+	bind("GET /api/v1/initiatives/{id}/financial-plan", s.financialPlan)
+	bind("PUT /api/v1/initiatives/{id}/financial-plan", s.savePlan)
 	return mux
 }
 

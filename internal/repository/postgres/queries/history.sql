@@ -1,10 +1,10 @@
 WITH initiative AS (
-    SELECT id, created_by FROM initiatives WHERE id = $1 AND ($6 OR created_by = $2 OR ($3 AND reviewer_id = $2))
+    SELECT id, created_by, reviewer_id, department FROM initiatives WHERE id = $1 AND ($6 OR created_by = $2 OR ($3 AND gpb_can_review($2,reviewer_id,department)))
 ), page AS (
     SELECT v.*
     FROM file_versions v
     JOIN initiative i ON i.id = v.initiative_id
-    WHERE v.version_no IS NOT NULL OR i.created_by = $2 OR $3
+    WHERE v.version_no IS NOT NULL OR i.created_by = $2 OR ($3 AND gpb_can_review($2,i.reviewer_id,i.department))
     ORDER BY v.created_at DESC, v.id
     LIMIT $4 OFFSET $5
 ), entries AS (

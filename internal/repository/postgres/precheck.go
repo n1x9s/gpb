@@ -72,10 +72,10 @@ func (s *Store) Precheck(ctx context.Context, run string) (domain.View[json.RawM
  'draft_selection', coalesce(t.precheck->'draft_selection','{}'::jsonb),
  'error', coalesce(t.precheck->'error','null'::jsonb),
  'context', coalesce(t.precheck_context,'null'::jsonb)
-), i.created_by, v.version_no IS NULL, i.reviewer_id
+), i.created_by, v.version_no IS NULL, i.reviewer_id, i.id::text
  FROM runs t
  JOIN initiatives i ON i.id=t.initiative_id
  JOIN file_versions v ON v.id=t.version_id
- WHERE t.id=$1`, run).Scan(&view.Data, &view.Owner, &view.Draft, &view.Reviewer)
+ WHERE t.id=$1`, run).Scan(&view.Data, &view.Owner, &view.Draft, &view.Reviewer, &view.Initiative)
 	return view, translate(err)
 }

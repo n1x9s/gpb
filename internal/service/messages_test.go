@@ -37,6 +37,9 @@ type messageTx struct {
 func (t *messageTx) LockCard(context.Context, string) (domain.Initiative, error) {
 	return domain.Initiative{Version: t.version}, nil
 }
+func (t *messageTx) Access(context.Context, string, domain.User) (domain.InitiativeAccess, error) {
+	return domain.InitiativeAccess{}, nil
+}
 func (t *messageTx) InsertMessage(_ context.Context, id, version, actor, text string) (domain.Message, error) {
 	t.saved = domain.Message{InitiativeID: id, VersionID: version, AuthorID: actor, Text: text}
 	return t.saved, nil

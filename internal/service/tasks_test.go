@@ -18,6 +18,9 @@ type taskReader struct {
 func (r taskReader) Task(context.Context, string) (domain.View[*domain.TaskDetail], error) {
 	return r.view, nil
 }
+func (r taskReader) Access(_ context.Context, _ string, u domain.User) (domain.InitiativeAccess, error) {
+	return domain.InitiativeAccess{Owner: u.ID == r.view.Owner, CanReview: u.CanReview() && u.ID == r.view.Reviewer}, nil
+}
 
 func TestDraftAndResultAccess(t *testing.T) {
 	view := domain.View[*domain.TaskDetail]{Data: &domain.TaskDetail{TaskID: "run"}, Owner: "ann", Reviewer: "reviewer", Status: "running", Draft: true}

@@ -139,10 +139,10 @@ paths:
       parameters:
       - name: participation
         in: query
-        description: Только мои инициативы как автора или назначенного валидатора.
+        description: Участие автора, валидатора с учётом замещения или наблюдателя.
         schema:
           type: string
-          enum: [author, reviewer]
+          enum: [author, reviewer, observer]
       - name: q
         in: query
         schema:
@@ -776,10 +776,188 @@ paths:
                     type: integer
         default:
           $ref: '#/components/responses/Error'
+  /delegations:
+    get:
+      summary: Получить собственные замещения
+      description: Выдавший и получатель видят свои записи; workspace_admin видит все.
+      responses:
+        '200':
+          description: Замещения, включая отозванные.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Delegation'}
+    post:
+      summary: Создать ограниченное по времени замещение
+      description: Локальная демо-политика; период [start,end), без цепочек и пересечений.
+      parameters:
+      - {name: Idempotency-Key, in: header, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewDelegation'}
+      responses:
+        '201':
+          description: Созданное замещение.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Delegation'}
+  /delegations/{id}:
+    delete:
+      summary: Отозвать замещение
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Замещение отозвано.}
+  /initiatives/{id}/observers:
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Получить список наблюдателей
+      responses:
+        '200':
+          description: Список идентификаторов пользователей.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {type: string}}
+    put:
+      summary: Обновить список наблюдателей
+      description: Только автор/admin, с проверкой ревизии; не расширяет права на файлы и финансы.
+      parameters:
+      - {name: Idempotency-Key, in: header, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items, expected_revision]
+              properties:
+                items: {type: array, maxItems: 100, items: {type: string}}
+                expected_revision: {type: integer}
+      responses:
+        '200': {description: Идентификатор инициативы и новая ревизия.}
+  /directions:
+    get:
+      summary: Справочник направлений и доступные действия
+      responses:
+        '200':
+          description: Активные и архивные направления
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  can_create: {type: boolean}
+                  items: {type: array, items: {$ref: '#/components/schemas/Direction'}}
+    post:
+      summary: Создать направление с уникальным названием и кодом
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, code, lead, active]
+              properties:
+                name: {type: string, maxLength: 160}
+                code: {type: string, pattern: '^[A-Za-z0-9_-]{1,48}$'}
+                lead: {type: string}
+                active: {type: boolean}
+      responses:
+        '201':
+          description: Направление создано
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Direction'}
+        default: {$ref: '#/components/responses/Error'}
+  /directions/{code}:
+    patch:
+      summary: Изменить активность или руководителя направления
+      parameters:
+      - {name: code, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_revision, lead, active]
+              properties:
+                expected_revision: {type: integer}
+                lead: {type: string}
+                active: {type: boolean}
+      responses:
+        '200':
+          description: Направление обновлено
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Direction'}
+        default: {$ref: '#/components/responses/Error'}
+  /initiatives/{id}/financial-plan:
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Актуальные ручные показатели и сохранённые редакции
+      responses:
+        '200':
+          description: При отсутствии актуальных данных plan равен null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  can_edit: {type: boolean}
+                  plan:
+                    type: object
+                    nullable: true
+                    allOf:
+                    - {$ref: '#/components/schemas/FinancialPlan'}
+                  history:
+                    type: array
+                    items:
+                      allOf:
+                      - {$ref: '#/components/schemas/FinancialPlan'}
+                      - type: object
+                        properties:
+                          actor: {type: string}
+                          revision: {type: integer}
+                          version_no: {type: integer}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      summary: Сохранить показатели после ручного одобрения актуального расчёта
+      parameters:
+      - {name: Idempotency-Key, in: header, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/FinancialPlan'}
+              - type: object
+                required: [expected_revision]
+                properties:
+                  expected_revision: {type: integer}
+      responses:
+        '200': {description: Идентификатор карточки и новая ревизия}
+        default: {$ref: '#/components/responses/Error'}
   /analytics:
     get:
       summary: Агрегировать инициативы, денежные эффекты и динамику
       parameters:
+      - {name: effect_year, in: query, schema: {type: integer, minimum: 1900, maximum: 2200}}
+      - {name: launch_year, in: query, schema: {type: integer, minimum: 1900, maximum: 2200}}
+      - {name: quarter, in: query, schema: {type: integer, minimum: 1, maximum: 4}}
+      - {name: team, in: query, schema: {type: string}}
       - name: q
         in: query
         schema:
@@ -852,6 +1030,65 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    NewDelegation:
+      type: object
+      required: [to, role, scope, start, end, timezone, reason]
+      properties:
+        to: {type: string}
+        role: {type: string, enum: [validator, reader, lead, admin]}
+        scope: {type: string, description: 'Название активного направления или workspace для admin.'}
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+        timezone: {type: string, description: 'IANA timezone для отображения; время абсолютное.'}
+        reason: {type: string, maxLength: 1000}
+    Delegation:
+      allOf:
+      - {$ref: '#/components/schemas/NewDelegation'}
+      - type: object
+        required: [id, from, revoked_at]
+        properties:
+          id: {type: string, format: uuid}
+          from: {type: string}
+          revoked_at: {type: string, format: date-time, nullable: true}
+    Direction:
+      type: object
+      properties:
+        name: {type: string}
+        code: {type: string}
+        lead: {type: string}
+        active: {type: boolean}
+        revision: {type: integer}
+        can_edit: {type: boolean}
+        can_assign: {type: boolean}
+    Kopecks:
+      type: integer
+      minimum: 0
+      maximum: 9007199254740991
+    Quarter:
+      type: object
+      required: [quarter, income, payroll, infrastructure, equipment, hiring]
+      properties:
+        quarter: {type: integer, minimum: 1, maximum: 4}
+        income: {$ref: '#/components/schemas/Kopecks'}
+        payroll: {$ref: '#/components/schemas/Kopecks'}
+        infrastructure: {$ref: '#/components/schemas/Kopecks'}
+        equipment: {$ref: '#/components/schemas/Kopecks'}
+        hiring: {$ref: '#/components/schemas/Kopecks'}
+    FinancialPlan:
+      type: object
+      required: [task_id, team, source, effect_year, launch_year, quarters]
+      properties:
+        task_id: {type: string, format: uuid}
+        team: {type: string, maxLength: 160}
+        source: {type: string, maxLength: 1000}
+        launch_year: {type: integer, minimum: 1900, maximum: 2200}
+        effect_year: {type: integer, minimum: 1900, maximum: 2200}
+        quarters:
+          type: array
+          description: Уникальные кварталы с явно указанными суммами в копейках.
+          minItems: 1
+          maxItems: 4
+          items: {$ref: '#/components/schemas/Quarter'}
     Message:
       type: object
       required: [id, initiative_id, version_id, version_no, author_id, text, created_at]
@@ -879,6 +1116,7 @@ components:
     User:
       type: object
       properties:
+        workspace_admin: {type: boolean, description: Управление направлениями без автоматического доступа к карточкам.}
         id:
           type: string
         role:
@@ -968,6 +1206,8 @@ components:
     Card:
       type: object
       properties:
+        can_review: {type: boolean, description: Право проверять карточку с учётом замещения.}
+        observer_only: {type: boolean, description: Только чтение описания и обсуждения.}
         id:
           type: string
           format: uuid
@@ -1509,6 +1749,24 @@ components:
     Analytics:
       type: object
       properties:
+        financial:
+          type: array
+          description: Текущие ручные показатели по годам, кварталам, командам и направлениям в копейках.
+          items:
+            type: object
+            properties:
+              department: {type: string}
+              team: {type: string}
+              launch_year: {type: integer}
+              effect_year: {type: integer}
+              quarter: {type: integer}
+              quarter_complete: {type: boolean, description: Все планы года в выбранном срезе содержат этот квартал.}
+              initiatives: {type: integer}
+              income: {type: integer}
+              payroll: {type: integer}
+              infrastructure: {type: integer}
+              equipment: {type: integer}
+              hiring: {type: integer}
         total:
           type: integer
         counts:

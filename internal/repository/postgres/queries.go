@@ -29,6 +29,11 @@ func params(f domain.Filter) []any {
 }
 
 type Catalog interface {
+	Access(ctx context.Context, initiative string, user domain.User) (domain.InitiativeAccess, error)
+	Delegations(ctx context.Context, user domain.User) ([]domain.Delegation, error)
+	Observers(ctx context.Context, initiative string, user domain.User) ([]string, error)
+	Directions(context.Context, domain.User) (domain.Directory, error)
+	FinancialPlan(context.Context, string, domain.User) (domain.PlanView, error)
 	Transactions
 	List(ctx context.Context, filter domain.Filter, page domain.Page) (*domain.RegistryPage, error)
 	Detail(ctx context.Context, id, user string, allDrafts, allVisibility bool) (*domain.CardDetail, error)
@@ -60,11 +65,12 @@ func (s *Store) History(ctx context.Context, id, user string, allDrafts, allVisi
 
 func (s *Store) Analytics(ctx context.Context, f domain.Filter) (*domain.Analytics, error) {
 	var data *domain.Analytics
-	err := s.pool.QueryRow(ctx, filteredRegistry+analyticsSQL, params(f)...).Scan(&data)
+	err := s.pool.QueryRow(ctx, filteredRegistry+analyticsSQL, append(params(f), f.EffectYear, f.LaunchYear, f.Quarter, f.Team)...).Scan(&data)
 	return data, translate(err)
 }
 
 type Tasks interface {
+	Access(ctx context.Context, initiative string, user domain.User) (domain.InitiativeAccess, error)
 	Transactions
 	Task(ctx context.Context, id string) (domain.View[*domain.TaskDetail], error)
 	Logs(ctx context.Context, id string) (domain.View[[]domain.AuditEntry], error)
@@ -84,8 +90,8 @@ func (s *Store) Logs(ctx context.Context, id string) (domain.View[[]domain.Audit
 	err := s.pool.QueryRow(ctx, `SELECT coalesce((
         SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id)
         FROM audit_events a WHERE a.run_id = t.id
-    ), '[]'::jsonb), i.created_by, i.reviewer_id
+	    ), '[]'::jsonb), i.created_by, i.reviewer_id, i.id::text
     FROM runs t JOIN initiatives i ON i.id = t.initiative_id
-    WHERE t.id = $1`, id).Scan(&v.Data, &v.Owner, &v.Reviewer)
+    WHERE t.id = $1`, id).Scan(&v.Data, &v.Owner, &v.Reviewer, &v.Initiative)
 	return v, translate(err)
 }

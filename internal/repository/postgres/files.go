@@ -49,6 +49,7 @@ func (q *transaction) InsertVersion(ctx context.Context, f domain.File, base str
 
 type Files interface {
 	Transactions
+	Access(ctx context.Context, initiative string, user domain.User) (domain.InitiativeAccess, error)
 	Owner(ctx context.Context, id string) (string, error)
 	Version(ctx context.Context, id string) (domain.View[*domain.FileVersion], error)
 	File(ctx context.Context, id string) (domain.File, error)
@@ -67,7 +68,7 @@ func (s *Store) Version(ctx context.Context, id string) (domain.View[*domain.Fil
 
 func (s *Store) File(ctx context.Context, id string) (domain.File, error) {
 	f := domain.File{ID: id}
-	err := s.pool.QueryRow(ctx, `SELECT filename,storage_key,sha256,size_bytes,i.created_by,i.reviewer_id FROM file_versions v JOIN initiatives i ON i.id=v.initiative_id WHERE v.id=$1`, id).Scan(&f.Filename, &f.Key, &f.Hash, &f.Size, &f.Owner, &f.Reviewer)
+	err := s.pool.QueryRow(ctx, `SELECT filename,storage_key,sha256,size_bytes,i.created_by,i.reviewer_id,i.id::text FROM file_versions v JOIN initiatives i ON i.id=v.initiative_id WHERE v.id=$1`, id).Scan(&f.Filename, &f.Key, &f.Hash, &f.Size, &f.Owner, &f.Reviewer, &f.Initiative)
 	return f, translate(err)
 }
 

@@ -23,7 +23,11 @@ func parseAccounts(accounts string) (map[string]login, error) {
 		if len(parts) != 3 || parts[0] == "" || parts[2] == "" {
 			return nil, fmt.Errorf("APP_USERS: ожидается логин:роль:пароль")
 		}
+		workspaceAdmin := parts[1] == "reviewer+workspace"
 		role := domain.Role(parts[1])
+		if workspaceAdmin {
+			role = domain.Reviewer
+		}
 		switch role {
 		case domain.Author, domain.Reviewer, domain.Manager, domain.Admin:
 		default:
@@ -32,7 +36,7 @@ func parseAccounts(accounts string) (map[string]login, error) {
 		if _, ok := users[parts[0]]; ok {
 			return nil, fmt.Errorf("повтор логина APP_USERS")
 		}
-		users[parts[0]] = login{user: domain.User{ID: parts[0], Role: role}, hash: sha256.Sum256([]byte(parts[2])), directoryOnly: parts[2] == "!"}
+		users[parts[0]] = login{user: domain.User{ID: parts[0], Role: role, WorkspaceAdmin: workspaceAdmin || role == domain.Admin}, hash: sha256.Sum256([]byte(parts[2])), directoryOnly: parts[2] == "!"}
 	}
 	return users, nil
 }

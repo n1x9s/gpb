@@ -67,5 +67,12 @@ func (s Initiatives) RoleTransfers(ctx context.Context, user domain.User, id str
 	if _, err := s.Detail(ctx, user, id); err != nil {
 		return nil, err
 	}
+	a, err := s.Repo.Access(ctx, id, user)
+	if err != nil {
+		return nil, err
+	}
+	if !a.Sensitive(user) && user.Role != domain.Manager {
+		return nil, domain.ErrForbidden
+	}
 	return s.Repo.RoleTransfers(ctx, id, user, page)
 }

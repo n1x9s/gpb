@@ -58,6 +58,8 @@ type CardDetail struct {
 	HistoryURL      string           `json:"history_url"`
 	Versions        []VersionSummary `json:"versions"`
 	SnapshotCurrent *bool            `json:"snapshot_current"`
+	CanReview       bool             `json:"can_review"`
+	ObserverOnly    bool             `json:"observer_only"`
 }
 
 type FileVersion struct {
@@ -146,6 +148,7 @@ type AuditEntry struct {
 }
 
 type Analytics struct {
+	Financial     json.RawMessage      `json:"financial"`
 	Total         int64                `json:"total"`
 	Counts        []CountByDepartment  `json:"counts"`
 	Effects       []EffectByDepartment `json:"effects"`

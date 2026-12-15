@@ -24,7 +24,11 @@ func (s Tasks) Precheck(ctx context.Context, u domain.User, id string) (json.Raw
 	if err != nil {
 		return nil, err
 	}
-	if !u.CanView(v.Owner, v.Reviewer) || (v.Draft && !u.CanReadFile(v.Owner, v.Reviewer)) {
+	a, err := s.Repo.Access(ctx, v.Initiative, u)
+	if err != nil {
+		return nil, err
+	}
+	if !a.Sensitive(u) {
 		return nil, domain.ErrForbidden
 	}
 	return v.Data, nil

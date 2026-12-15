@@ -20,8 +20,9 @@ const (
 )
 
 type User struct {
-	ID   string `json:"id"`
-	Role Role   `json:"role"`
+	WorkspaceAdmin bool   `json:"workspace_admin,omitempty"`
+	ID             string `json:"id"`
+	Role           Role   `json:"role"`
 }
 
 func (u User) CanReadFile(owner, reviewer string) bool {
@@ -63,6 +64,8 @@ type Review struct {
 }
 
 type Filter struct {
+	EffectYear, LaunchYear, Quarter                int
+	Team                                           string
 	Search, Department, Stage, Validation, Novelty string
 	Participation, Actor                           string
 	VisibilityActor                                string
@@ -73,7 +76,7 @@ type Filter struct {
 type Page struct{ Limit, Offset int }
 type View[T any] struct {
 	Data                    T
-	Owner, Reviewer, Status string
+	Owner, Reviewer, Status, Initiative string
 	Draft                   bool
 }
 

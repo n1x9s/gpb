@@ -18,7 +18,7 @@ describe('QA regressions',()=>{
     expect(screen.getByText('Для выбранного периода нет подтверждённых инициатив.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'Задать вопрос'}));
     fireEvent.change(screen.getByRole('textbox',{name:'Вопрос'}),{target:{value:'Что в срезе?'}});
-    fireEvent.click(screen.getByRole('button',{name:'Показать демонстрационный ответ'}));
+    fireEvent.click(screen.getByRole('button',{name:'Показать пример ответа'}));
     expect(screen.getByRole('status').textContent).toContain('данные недоступны');
     expect(screen.getByRole('status').textContent).not.toContain('показан пример');
     expect(screen.getByText(/год запуска 2025/)).toBeTruthy();
@@ -94,20 +94,20 @@ describe('QA regressions',()=>{
   });
   it('renders the reproducible analytics error and allows retry',()=>{
     vi.stubEnv('VITE_GPB_ANALYTICS_STATE','error');history.replaceState(null,'','/analytics');render(<App/>);
-    expect(screen.getByRole('alert').textContent).toContain('Демонстрационная ошибка аналитики');
+    expect(screen.getByRole('alert').textContent).toContain('Не удалось загрузить аналитику');
     fireEvent.click(screen.getByRole('button',{name:'Повторить'}));
     expect(screen.queryByRole('alert')).toBeNull();
   });
   it('renders the reproducible analytics loading state without a data table',()=>{
     vi.stubEnv('VITE_GPB_ANALYTICS_STATE','loading');history.replaceState(null,'','/analytics');render(<App/>);
-    expect(screen.getByRole('status').textContent).toContain('ожидание данных аналитики');
+    expect(screen.getByRole('status').textContent).toContain('Загрузка аналитики');
     expect(screen.queryByRole('table')).toBeNull();
   });
   it('does not present an invalidated draft run as the current result',()=>{
     const repo=new FixtureRepository(localStorage);const id=repo.create('Черновик','liza','До','same.xlsx');
     repo.startProcessing(id,'v1','old');repo.finishProcessing(id,'v1','old','complete');repo.saveDraft(id,'Черновик','После','same.xlsx');
     history.replaceState(null,'',`/initiatives/${id}`);render(<App/>);
-    expect(screen.getByText('Демонстрационная проверка: не запускалась')).toBeTruthy();
+    expect(screen.getByText('Проверка: не запускалась')).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'v1 · текущая'}));
     const prior=screen.getByText(/Предыдущие запуски для изменённого содержимого/).closest('details')!;
     expect(within(prior).getByText(/Черновик · same.xlsx · До/)).toBeTruthy();

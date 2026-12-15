@@ -8,7 +8,7 @@ export class DemoSession {
   read(): boolean {
     const value = this.storage.getItem(SESSION_KEY);
     if (value === null) return false;
-    if (value !== MARKER) throw new Error('Повреждены данные демосессии.');
+    if (value !== MARKER) throw new Error('Повреждены данные сессии.');
     return true;
   }
   signIn(login: string, password: string): boolean {

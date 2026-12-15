@@ -17,3 +17,12 @@ table{border-collapse:collapse;width:100%;max-width:620px;text-align:left}captio
 .chart .bar-group{flex:0 0 150px;min-width:150px;justify-content:center;margin-bottom:0}
 .chart .bar-group span{top:calc(100% + 6px);left:0;width:100%;margin-top:0;white-space:normal;text-align:center;line-height:1.2}
 @media(max-width:700px){.metrics{grid-template-columns:minmax(0,1fr)}}
+.registry-filter > label > select { width: auto; }
+.registry-filter details { margin-top: 12px; }
+.registry-filter summary, .initiative-layout summary { cursor: pointer; color: #5e6c84; }
+.initiative-layout details { margin-top: 16px; }
+@media (max-width:700px) {
+  .sidebar nav.mobile-open { clear: both; padding-top: 12px; }
+  .registry-filter label { display: block; margin: 0 0 12px; }
+  .registry-filter > label > select { width: 100%; }
+}

@@ -1,5 +1,6 @@
 // Disposable local acceptance stack only. Two independent browser contexts
 // verify that permissions actually change for the recipient of a grant.
+import {registryReady, registryTab} from './browser-registry.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -15,10 +16,15 @@ const label=(p,n)=>p.getByLabel(n,{exact:true});
 const visible=(p,n)=>p.getByText(n,{exact:true}).first().waitFor();
 const choose=(p,n,v)=>p.getByRole('combobox',{name:n,exact:true}).selectOption(v);
 const card=(p,n)=>p.locator('.tile').filter({hasText:n}).first();
-const submit=async(p,n,path,method='POST')=>{
- const [r]=await Promise.all([p.waitForResponse(r=>r.request().method()===method && new URL(r.url()).pathname.endsWith(path)),button(p,n).click()]);
+const submit=async(p,n,path,method='POST',scope=p)=>{
+ const [r]=await Promise.all([p.waitForResponse(r=>r.request().method()===method && new URL(r.url()).pathname.endsWith(path)),button(scope,n).click()]);
  assert.ok(r.ok(),n+' '+r.status()+' '+(await r.text()).slice(0,200));
 };
+async function submitDialog(p,n,path){
+ const dialog=p.getByRole('dialog');
+ await submit(p,n,path,'POST',dialog);
+ await dialog.waitFor({state:'hidden'});
+}
 async function login(p,user,password){
  p.setDefaultTimeout(9000);
  p.on('pageerror',e=>errors.push(String(e)));
@@ -27,7 +33,7 @@ async function login(p,user,password){
  await label(p,'Логин').fill(user);
  await label(p,'Пароль').fill(password);
  await button(p,'Войти').click();
- await visible(p,'Все инициативы');
+ await registryReady(p);
 }
 async function setObserver(enabled){
  await button(demo,'Изменить наблюдателей').click();
@@ -36,24 +42,31 @@ async function setObserver(enabled){
  await button(demo,'Изменить наблюдателей').waitFor();
 }
 async function assignments(p){
- await nav(p,'Назначенные проверки');
- await p.getByText(/Найдено:/).waitFor();
+ await registryTab(p,'Я валидатор');
+}
+async function settings(p){
+ await nav(p,'Настройки');
+ const dialog=p.getByRole('dialog');
+ await button(dialog,'Другие настройки').click();
+ await dialog.waitFor({state:'hidden'});
+ await p.getByRole('heading',{name:'Настройки',level:1,exact:true}).waitFor();
 }
 try{
  await login(demo,'demo','gpb-demo');
  await login(peer,'another','demo-another');
- await nav(demo,'Настройки');
- await label(demo,'Название направления').waitFor();
+ await settings(demo);
+ await button(demo,'Создать направление').waitFor();
  // A failed previous run may have left its test grant active.
  const stale=demo.locator('li').filter({hasText:/demo → another .*Документооборот.*Приёмка [0-9]{13}/}).getByRole('button',{name:'Отозвать'});
  if(await stale.count()){
   await stale.first().click();
   await stale.first().waitFor({state:'hidden'});
  }
+ await button(demo,'Создать направление').click();
  await label(demo,'Название направления').fill(name);
  await label(demo,'Код направления').fill('T'+id);
  await choose(demo,'Руководитель направления','demo');
- await submit(demo,'Создать направление','/directions');
+ await submitDialog(demo,'Создать направление','/directions');
  await button(demo,'Изменить '+name).click();
  await choose(demo,'Руководитель','ivan');
  await label(demo,'Направление активно').uncheck();
@@ -61,31 +74,28 @@ try{
  await demo.reload();
  await demo.locator('li').filter({hasText:name}).filter({hasText:'неактивно'}).filter({hasText:'ivan'}).waitFor();
  console.log('PASS direction, lead, archive after reload');
- await nav(demo,'Все инициативы');
- await demo.getByRole('tab',{name:'Наблюдаю'}).click();
+ await registryTab(demo,'Наблюдаю');
  await card(demo,'Контроль качества документов').click();
  await visible(demo,'Подготовили документы к проверке.');
  assert.equal(await demo.locator('input[type=file],textarea').count(),0);
- await nav(demo,'Мои инициативы');
+ await registryTab(demo,'Я автор');
  const target='Распознавание входящих договоров';
  await card(demo,target).click();
  await setObserver(true);
- await nav(peer,'Все инициативы');
- await peer.getByRole('tab',{name:'Наблюдаю'}).click();
+ await registryTab(peer,'Наблюдаю');
  await card(peer,target).click();
  await peer.getByText(/Вы наблюдаете инициативу/).waitFor();
  assert.equal(await peer.locator('textarea,input[type=file]').count(),0);
  await setObserver(false);
- await nav(peer,'Все инициативы');
- await peer.getByRole('tab',{name:'Наблюдаю'}).click();
- await peer.getByText(/Найдено:/).waitFor();
+ await registryTab(peer,'Наблюдаю');
  assert.equal(await card(peer,target).count(),0);
  console.log('PASS observer grant, read-only view, discussion, removal');
- await nav(demo,'Настройки');
+ await settings(demo);
  await assignments(peer);
  const assignedIds=()=>peer.locator('.tile').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('href')).sort());
  const previousAssignments=await assignedIds();
- await nav(peer,"Все инициативы");
+ await registryTab(peer,'Доступные');
+ await button(demo,'Настроить замещение').click();
  await choose(demo,'Роль замещения','validator');
  await choose(demo,'Заместитель','another');
  await choose(demo,'Область замещения','Документооборот');
@@ -94,7 +104,7 @@ try{
  await label(demo,'Начало').fill(date(-120000));
  await label(demo,'Окончание').fill(date(3600000));
  await label(demo,'Причина замещения').fill(name);
- await submit(demo,'Назначить заместителя','/delegations');
+ await submitDialog(demo,'Назначить заместителя','/delegations');
  await assignments(peer);
  const incoming=peer.locator('.tile').filter({hasText:'Ожидает ручной проверки'}).filter({hasText:/Автоматизация сверки счетов|Проверка заявлений клиентов|Учебная проверка/}).first();
  await incoming.click();
@@ -140,13 +150,14 @@ try{
  assert.ok(await demo.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'analytics overflow');
  await demo.setViewportSize({width:1280,height:840});
  console.log('PASS active substitute, decision, plan, exact amounts, quarter filter, CSV, mobile');
- await nav(demo,'Настройки');
+ await settings(demo);
  const row=demo.locator('li').filter({hasText:name}).filter({hasText:'→'});
  await row.getByRole('button',{name:'Отозвать'}).click();
  await row.filter({hasText:'Отозвано'}).waitFor();
  await assignments(peer);
  assert.deepEqual(await assignedIds(),previousAssignments);
  for(const role of ['reader','lead','admin']){
+  await button(demo,'Настроить замещение').click();
   await choose(demo,'Роль замещения',role);
   await choose(demo,'Заместитель','another');
   if(role!=='admin') await choose(demo,'Область замещения','Документооборот');
@@ -155,18 +166,18 @@ try{
   await label(demo,'Окончание').fill(date(3600000));
   const reason=role+' '+id;
   await label(demo,'Причина замещения').fill(reason);
-  await submit(demo,'Назначить заместителя','/delegations');
+  await submitDialog(demo,'Назначить заместителя','/delegations');
   const current=demo.locator('li').filter({hasText:reason});
   if(role==='reader'){
-   await nav(peer,'Все инициативы');
-   await peer.getByRole('tab',{name:'Наблюдаю'}).click();
+   await registryTab(peer,'Наблюдаю');
    await card(peer,target).click();
    await peer.getByText(/Вы наблюдаете инициативу/).waitFor();
   }else{
    await peer.goto(base+'settings');
+   await button(peer,'Изменить Документооборот').waitFor();
+   assert.equal(await button(peer,'Создать направление').isVisible(),role==='admin');
    await button(peer,'Изменить Документооборот').click();
    assert.equal(await peer.getByRole('combobox',{name:'Руководитель',exact:true}).isEnabled(),role==='admin');
-   assert.equal(await button(peer,'Создать направление').isVisible(),role==='admin');
   }
   await current.getByRole('button',{name:'Отозвать'}).click();
   await current.filter({hasText:'Отозвано'}).waitFor();

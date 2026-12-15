@@ -1,0 +1,11 @@
+import React, {useEffect, useRef} from 'react';
+
+export function Sidebar({mobileOpen,setMobileOpen,path,registryActive,identity,links,onLogout,openProfile}:{
+  mobileOpen:boolean; setMobileOpen:(open:boolean)=>void; path:string; registryActive:boolean;
+  identity:string; links:(path:string)=>React.MouseEventHandler<HTMLAnchorElement>;
+  onLogout:()=>void; openProfile:(origin:HTMLAnchorElement)=>void;
+}){
+ return <aside className="sidebar"><strong className="brand">ГПБ</strong><small>ИИ-инициативы</small><button className="mobile-nav" aria-expanded={mobileOpen} aria-controls="main-nav" onClick={()=>setMobileOpen(!mobileOpen)}>Меню</button><nav id="main-nav" className={mobileOpen?'mobile-open':''} aria-label="Основная навигация"><a href="/initiatives" className={registryActive?'active':''} onClick={links('/initiatives')}>Реестр инициатив</a><a href="/analytics" className={path==='/analytics'?'active':''} onClick={links('/analytics')}>Аналитика</a></nav><div className={'side-bottom '+(mobileOpen?'mobile-open':'')}><a href="/settings" onClick={e=>{e.preventDefault();openProfile(e.currentTarget)}}>Настройки</a><span>{identity}</span><button className="logout" onClick={onLogout}>Выйти</button></div></aside>
+}
+
+export function Dialog({title,children,onClose}:{title:string;children:React.ReactNode;onClose:()=>void}) { const ref=useRef<HTMLDivElement>(null); useEffect(()=>{const previous=document.activeElement as HTMLElement; const node=ref.current; node?.querySelector<HTMLElement>('button,input,textarea,select')?.focus(); const key=(e:KeyboardEvent)=>{if(e.key==='Escape') onClose(); if(e.key==='Tab'&&node){const items=Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href]')); if(!items.length)return; const first=items[0],last=items[items.length-1]; if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}; document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);previous?.focus()};},[]); return <div className="overlay"><div className="dialog" role="dialog" aria-modal="true" aria-label={title} ref={ref}><h2>{title}</h2>{children}</div></div> }

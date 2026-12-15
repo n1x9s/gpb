@@ -1,4 +1,5 @@
 // Disposable acceptance profile. Supply the original six-sheet educational workbook.
+import {registryReady, registryTab} from './browser-registry.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -17,20 +18,22 @@ async function login(page,user,password){
  await page.getByLabel('Логин').fill(user);
  await page.getByLabel('Пароль').fill(password);
  await button(page,'Войти').click();
- await page.getByRole('link',{name:'Мои инициативы'}).waitFor();
+ await registryReady(page);
 }
 async function check(area,missing=false,scenario=1){
  const title='OCR '+area+' '+Date.now();
- await nav(author,'Мои инициативы');
+ await registryTab(author,'Я автор');
  await button(author,'Новая инициатива').click();
  await author.locator('#api-title').fill(title);
  await author.locator('#api-description').fill('Учебный расчёт по регламентной отчётности');
  await author.locator('#api-department').fill('Документооборот');
  await author.locator('#api-reviewer').selectOption('another');
- await button(author,'Создать карточку').click();
+ if(area==='full')await author.locator('#draft-file').setInputFiles(book);
+ await button(author,'Сохранить черновик').click();
  await author.getByRole('heading',{name:title}).waitFor();
  const url=author.url();
- await author.locator('#api-file').setInputFiles(book);
+ if(area==='full')await author.getByText(/Выбран файл OCR/).waitFor();
+ else await author.locator('#api-file').setInputFiles(book);
  await button(author,'Отправить файл на проверку').click();
  const chooser=author.getByRole('combobox',{name:'Инициатива из книги'});
  await chooser.waitFor({timeout:30000});

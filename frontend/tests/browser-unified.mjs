@@ -1,4 +1,5 @@
 // Run only against the seeded local disposable Compose project. Writes a review.
+import {registryTab} from './browser-registry.mjs';
 import assert from 'node:assert/strict';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
@@ -21,8 +22,9 @@ try {
   await page.getByLabel('Логин').fill('demo');
   await page.getByLabel('Пароль').fill('gpb-demo');
   await button('Войти').click();
-  await nav('Назначенные проверки');
+  await registryTab(page,'Я валидатор');
   await page.reload();
+  await page.getByRole('tab',{name:'Я валидатор',exact:true,selected:true}).waitFor();
   const tile = page.locator('.tile').filter({hasText:'Ожидает ручной проверки'}).filter({hasText:/Учебная проверка |Автоматизация сверки счетов|Проверка заявлений клиентов/}).first();
   await tile.click();
   const review = page.url();
@@ -30,14 +32,14 @@ try {
   const [file] = await Promise.all([page.waitForEvent('download'),button('Скачать файл').first().click()]);
   assert.equal(file.suggestedFilename(),'demo.xlsx');
   console.log('PASS login, reload, assignment, download');
-  await nav('Мои инициативы');
+  await registryTab(page,'Я автор');
   await page.getByText('Распознавание входящих договоров',{exact:true}).waitFor();
   await button('Новая инициатива').click();
   await page.locator('#api-title').fill(title);
   await page.locator('#api-description').fill('Снижение времени обработки документов');
   await page.locator('#api-department').fill('Документооборот');
   await page.locator('#api-reviewer').selectOption('anna');
-  await button('Создать карточку').click();
+  await button('Сохранить черновик').click();
   await page.getByRole('heading',{name:title}).waitFor();
   await page.locator('#api-file').setInputFiles({name:'demo.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:await (await import('node:fs/promises')).readFile(await file.path())});
   await button('Отправить файл на проверку').click();

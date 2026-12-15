@@ -67,7 +67,7 @@ type Filter struct {
 	EffectYear, LaunchYear, Quarter                int
 	Team                                           string
 	Search, Department, Stage, Validation, Novelty string
-	Participation, Actor                           string
+	BoardStatus, Participation, Actor              string
 	VisibilityActor                                string
 	ViewAll, ViewerReviewer                        bool
 	From, Until                                    *time.Time
@@ -75,9 +75,9 @@ type Filter struct {
 
 type Page struct{ Limit, Offset int }
 type View[T any] struct {
-	Data                    T
+	Data                                T
 	Owner, Reviewer, Status, Initiative string
-	Draft                   bool
+	Draft                               bool
 }
 
 type File struct {

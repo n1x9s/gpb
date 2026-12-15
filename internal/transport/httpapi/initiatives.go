@@ -62,6 +62,19 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, u domain.User) err
 	if filter.Participation != "" && filter.Participation != "author" && filter.Participation != "reviewer" && filter.Participation != "observer" {
 		return domain.NewError(domain.Invalid, "invalid_participation", "Допустимы author, reviewer и observer.")
 	}
+	filter.BoardStatus = q.Get("board_status")
+	switch filter.BoardStatus {
+	case "", "draft", "review", "clarification", "confirmed":
+	default:
+		return domain.NewError(domain.Invalid, "invalid_board_status", "Неизвестный статус инициативы.")
+	}
+	if raw := q.Get("quarter"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 4 {
+			return domain.NewError(domain.Invalid, "invalid_quarter", "Укажите квартал от 1 до 4.")
+		}
+		filter.Quarter = n
+	}
 	filter.Actor = u.ID
 	page, err := pagination(q)
 	if err != nil {

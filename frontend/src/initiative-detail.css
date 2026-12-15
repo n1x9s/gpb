@@ -1,0 +1,24 @@
+.initiative-layout > *, .initiative-heading > * { min-width: 0; overflow-wrap: anywhere; }
+.initiative-back { padding: 0; color: #155eef; background: transparent; }
+.initiative-back:hover { background: transparent; text-decoration: underline; }
+.initiative-heading .initiative-actions { margin-top: 16px; }
+.initiative-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.initiative-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.initiative-fields .muted { font-size: 13px; margin: 8px 0 0; }
+.initiative-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.initiative-layout .participants button { max-width: 100%; }
+.initiative-layout .participants ul { padding-inline-start: 18px; }
+.initiative-layout .archive-detail { padding: 16px; scroll-margin-top: 32px; }
+.initiative-layout .archive-detail .heading { flex-wrap: wrap; gap: 8px; }
+.initiative-layout .archive-detail .heading p { margin: 6px 0; }
+.initiative-decision > section { width: 100%; }
+.initiative-decision form { max-width: 680px; }
+@media (max-width: 960px) {
+  .initiative-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .initiative-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .initiative-heading { flex-wrap: wrap; gap: 0; padding-bottom: 16px; }
+}
+.initiative-layout .participants fieldset { min-width: 0; margin: 14px 0; border: 1px solid #dfe4ea; border-radius: 4px; }
+.initiative-layout .participants fieldset label { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; }
+.initiative-layout .participants fieldset input[type=checkbox] { width: auto; flex: none; margin: 3px 0 0; }
+.initiative-layout .participants form button { margin-top: 6px; }

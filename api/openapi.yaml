@@ -137,6 +137,13 @@ paths:
     get:
       summary: Получить реестр
       parameters:
+      - name: board_status
+        in: query
+        schema: {type: string, enum: [draft, review, clarification, confirmed]}
+      - name: quarter
+        in: query
+        description: Квартал действующего финансового плана.
+        schema: {type: integer, minimum: 1, maximum: 4}
       - name: participation
         in: query
         description: Участие автора, валидатора с учётом замещения или наблюдателя.
@@ -147,7 +154,7 @@ paths:
         in: query
         schema:
           type: string
-        description: Подстрока без учёта регистра в названии, описании, процессе или результате.
+        description: Подстрока без учёта регистра в ID, названии, описании, процессе или результате.
       - name: department
         in: query
         schema:
@@ -1251,6 +1258,14 @@ components:
           - mentor
         revision:
           type: integer
+        board_status:
+          type: string
+          enum: [draft, review, clarification, confirmed]
+          description: Статус доски в списке с учётом доступности решения.
+        version_no:
+          type: integer
+          nullable: true
+          description: Номер опубликованной версии в списке.
         current_version_id:
           type: string
           format: uuid

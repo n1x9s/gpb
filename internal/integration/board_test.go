@@ -92,3 +92,38 @@ func TestRegistryAutoReturn(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestApprovalReasonForCurrentFinance(t *testing.T) {
+	for _, status := range []string{"insufficient_data", "verification_error", "verified"} {
+		t.Run(status, func(t *testing.T) {
+			h := newIntegration(t)
+			h.pipeline.Precheck = readyWithImported{}
+			id := h.create("Проверка обоснования")
+			path := "/initiatives/" + id
+			up := h.upload(202, id, "verified.xlsx", "")
+			for i := 0; i < 2; i++ {
+				if ok, err := h.worker.Next(t.Context()); err != nil || !ok {
+					t.Fatal(err)
+				}
+			}
+			result, err := h.DB.Exec(t.Context(), `UPDATE runs SET status='completed',step='done',novelty='{"status":"new"}',finance=jsonb_build_object('status',$2::text) WHERE id=$1 AND step='novelty'`, up["task_id"], status)
+			if err != nil || result.RowsAffected() != 1 {
+				t.Fatal(result, err)
+			}
+			card := h.json(200, "GET", path, "rev", "", nil)
+			in := object{"task_id": up["task_id"], "version_id": up["version_id"], "expected_revision": card["revision"], "decision": "approved"}
+			if status != "verified" {
+				h.json(422, "POST", path+"/reviews", "rev", "", in)
+				in["comment"] = " \n\t "
+				h.json(422, "POST", path+"/reviews", "rev", "", in)
+				in["comment"] = "Основание подтверждено дополнительным замером."
+			}
+			h.json(201, "POST", path+"/reviews", "rev", "", in)
+			hist := h.json(200, "GET", path+"/history", "rev", "", nil)
+			reviews := hist["versions"].([]any)[0].(object)["reviews"].([]any)
+			if len(reviews) != 1 || status != "verified" && reviews[0].(object)["comment"] != in["comment"] {
+				t.Fatal(reviews)
+			}
+		})
+	}
+}

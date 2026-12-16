@@ -1831,6 +1831,7 @@ components:
           - changes_requested
         comment:
           type: string
+          description: Непустой комментарий обязателен при возврате и при одобрении расчёта со статусом insufficient_data или verification_error. Автовозврат исключает ручное решение.
         review_mode:
           type: string
           enum: [ai, manual_without_ai]

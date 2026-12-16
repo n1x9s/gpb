@@ -88,6 +88,7 @@ type File struct {
 type RunState struct {
 	Owner, Initiative, Version, Step, Status, ErrorCode string
 	AutoReturned                                        bool
+	FinanceStatus                                       string
 }
 type Job struct {
 	ID, Initiative, Version, Step, Token string

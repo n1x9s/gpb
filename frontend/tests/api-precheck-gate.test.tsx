@@ -48,3 +48,15 @@ it('does not turn a legacy model error into an automatic return',async()=>{
  expect(screen.getByText('Нужно уточнить · 1')).toBeTruthy();
  expect(screen.queryByText(/автоматически возвращён/)).toBeNull();
 });
+
+it.each(['insufficient_data','verification_error','verified'])('approval reason for %s',async status=>{
+ await mount('ready_for_ai',hash,'completed',false,'reviewer',true,true,{status,checks:[]})
+ const save=await screen.findByRole<HTMLButtonElement>('button',{name:'Сохранить решение'})
+ expect(save.disabled).toBe(status!=='verified')
+ if(status==='verified')return
+ const reason=screen.getByLabelText(/Обоснование одобрения/)
+ fireEvent.change(reason,{target:{value:'   '}})
+ expect(save.disabled).toBe(true)
+ fireEvent.change(reason,{target:{value:'Получен дополнительный замер'}})
+ expect(save.disabled).toBe(false)
+})

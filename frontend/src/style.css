@@ -28,3 +28,5 @@ table{border-collapse:collapse;width:100%;max-width:620px;text-align:left}captio
 }
 
 .metrics.with-savings{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+
+.initiative-decision form label{display:grid;gap:8px;margin-block:12px}

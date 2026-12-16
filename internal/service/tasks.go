@@ -199,6 +199,10 @@ func (s Tasks) Review(ctx context.Context, r domain.Request, id string, in domai
 		if state.AutoReturned {
 			return empty, domain.NewError(domain.Conflict, "auto_returned", "Расчёт автоматически возвращён на доработку. Загрузите исправленную версию и дождитесь новой проверки.")
 		}
+		if in.ReviewMode == "ai" && in.Decision == "approved" &&
+			(state.FinanceStatus == "insufficient_data" || state.FinanceStatus == "verification_error") && strings.TrimSpace(in.Comment) == "" {
+			return empty, domain.NewError(domain.Unprocessable, "approval_reason_required", "Объясните, почему вы одобряете расчёт при наличии замечаний.")
+		}
 		// Recheck at the write boundary in case an active delegation just expired.
 		a, err = tx.Access(ctx, id, r.User)
 		if err != nil {

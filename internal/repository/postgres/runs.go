@@ -25,7 +25,7 @@ func (q *transaction) SetCurrentRun(ctx context.Context, id, run string) error {
 
 func (q *transaction) LockRun(ctx context.Context, run string) (domain.RunState, error) {
 	var s domain.RunState
-	err := q.tx.QueryRow(ctx, `SELECT i.created_by,t.initiative_id::text,t.version_id::text,t.step,t.status,coalesce(t.error_code,''), t.finance->'auto_returned' IS NOT DISTINCT FROM 'true'::jsonb FROM runs t JOIN initiatives i ON i.id=t.initiative_id WHERE t.id=$1 FOR UPDATE OF t`, run).Scan(&s.Owner, &s.Initiative, &s.Version, &s.Step, &s.Status, &s.ErrorCode, &s.AutoReturned)
+	err := q.tx.QueryRow(ctx, `SELECT i.created_by,t.initiative_id::text,t.version_id::text,t.step,t.status,coalesce(t.error_code,''), t.finance->'auto_returned' IS NOT DISTINCT FROM 'true'::jsonb, coalesce(t.finance->>'status','') FROM runs t JOIN initiatives i ON i.id=t.initiative_id WHERE t.id=$1 FOR UPDATE OF t`, run).Scan(&s.Owner, &s.Initiative, &s.Version, &s.Step, &s.Status, &s.ErrorCode, &s.AutoReturned, &s.FinanceStatus)
 	return s, translate(err)
 }
 

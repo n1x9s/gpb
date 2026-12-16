@@ -29,7 +29,7 @@ class Tests(unittest.TestCase):
   def setup(w): w.active.title='one'; w.active['A1']='стоимость инцидента'; w.active['B1']='=1/0'
   p=self.make(setup); r=parse(p,profile='losses',scope_sheet='one',scope_range='A1:B1'); self.assertEqual(self.check(r,'incident_cost')['status'],'unavailable')
   with zipfile.ZipFile(p) as z: content={n:z.read(n) for n in z.namelist()}
-  n='xl/worksheets/sheet1.xml'; before=content[n]; content[n]=content[n].replace(b'<c r="B1"><f>1/0</f><v></v></c>',b'<c r="B1" t="e"><f>1/0</f><v>#DIV/0!</v></c>'); self.assertNotEqual(before,content[n])
+  n='xl/worksheets/sheet1.xml'; before=content[n]; content[n]=content[n].replace(b'<v />',b'<v></v>').replace(b'<v/>',b'<v></v>').replace(b'<c r="B1"><f>1/0</f><v></v></c>',b'<c r="B1" t="e"><f>1/0</f><v>#DIV/0!</v></c>'); self.assertNotEqual(before,content[n])
   with zipfile.ZipFile(p,'w',zipfile.ZIP_DEFLATED) as z:
    for n,b in content.items(): z.writestr(n,b)
   r=parse(p,profile='losses',scope_sheet='one',scope_range='A1:B1'); c=self.check(r,'incident_cost'); self.assertEqual(c['status'],'unavailable'); self.assertEqual(c['candidates'][0]['cached_type'],'e')

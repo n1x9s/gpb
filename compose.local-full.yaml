@@ -1,0 +1,36 @@
+services:
+  db:
+    volumes:
+      - /private/tmp/gpb-local-full-postgres:/var/lib/postgresql/data
+  api:
+    image: gpb-local-full-api:dev
+    volumes:
+      - /private/tmp/gpb-local-full-files:/data/files:ro
+    environment:
+      APP_USERS: "${GPB_LOCAL_USERS:-demo:reviewer+workspace:gpb-demo,anna:reviewer:!,ivan:reviewer:!}"
+  worker:
+    image: gpb-local-full-worker:dev
+    volumes:
+      - /private/tmp/gpb-local-full-files:/data/files
+      - /private/tmp/gpb-local-full-worker-tmp:/worker-tmp
+    environment:
+      LLM_MODEL: ""
+      LLM_API_KEY: ""
+      LLM_BASE_URL: ""
+      TMPDIR: /worker-tmp
+      MANUAL_REVIEW_WITHOUT_AI: "true"
+      APP_USERS: "${GPB_LOCAL_USERS:-demo:reviewer+workspace:gpb-demo,anna:reviewer:!,ivan:reviewer:!}"
+  frontend:
+    image: gpb-local-full-frontend:dev
+    build:
+      context: .
+      dockerfile: deploy/local-full/frontend.Dockerfile
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8094}:80"
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.213.72.0/24

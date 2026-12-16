@@ -28,7 +28,7 @@ def financial(data):
                 "net_costs":("Экономика","C6"),"period_units":("Допущения","C8"),
                 "realization":("Экономика","C7"),"arithmetic":("Экономика","A7"),
                 "double_count":("Допущения","C4"),"uncertainty":("Допущения","C6"),
-                "monitoring":("Допущения","C6")}
+                "monitoring":("Допущения","C6"),"sources":("Экономика","A7"),"presentation":("Допущения","C8")}
     findings = []
     for rule in data["rules"]:
         key = rule["id"]

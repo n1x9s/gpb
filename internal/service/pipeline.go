@@ -14,12 +14,13 @@ import (
 )
 
 type Pipeline struct {
-	Repo        postgres.Pipeline
-	Archive     storage.Archive
-	Analyzer    checks.Analyzer
-	Precheck    checks.PrecheckRunner
-	ModelName   string
-	MaxAttempts int
+	Repo                  postgres.Pipeline
+	Archive               storage.Archive
+	Analyzer              checks.Analyzer
+	Precheck              checks.PrecheckRunner
+	ModelName             string
+	MaxAttempts           int
+	ManualReviewWithoutAI bool
 }
 
 type StepResult struct {
@@ -64,7 +65,11 @@ func (p *Pipeline) Execute(ctx context.Context, j domain.Job) (StepResult, error
 		}
 		result.Novelty = &n
 	case "finance":
-		c, b, err := p.Repo.FinanceInput(ctx, j.ID)
+		load := p.Repo.FinanceInput
+		if p.Precheck == nil {
+			load = p.Repo.FinanceInputWithoutPrecheck
+		}
+		c, b, err := load(ctx, j.ID)
 		if err != nil {
 			return result, err
 		}
@@ -102,6 +107,19 @@ func (p *Pipeline) Finish(ctx context.Context, j domain.Job, result StepResult, 
 			if err != nil {
 				return err
 			}
+			retry, err := tx.IsPublishRetry(ctx, j.ID)
+			if err != nil {
+				return err
+			}
+			if retry {
+				safe, err := tx.PendingPublishRetrySafe(ctx, j.Version, c.Version)
+				if err != nil {
+					return err
+				}
+				if !safe {
+					return p.failure(ctx, tx, j, checks.Invalid("retry_stale", "Черновик устарел после новой загрузки или смены версии."), duration)
+				}
+			}
 			base, err := tx.PublishVersion(ctx, j.Version)
 			if err != nil {
 				return err
@@ -136,7 +154,11 @@ func (p *Pipeline) Finish(ctx context.Context, j domain.Job, result StepResult, 
 			switch pr.Status {
 			case "ready_for_ai":
 				output = pr.Public
-				status, next = "queued", "novelty"
+				if p.ManualReviewWithoutAI {
+					status, next = "waiting_manual_review", "manual_review"
+				} else {
+					status, next = "queued", "novelty"
+				}
 			case "needs_clarification":
 				output = pr.Public
 				if err := tx.WaitClarification(ctx, j.ID); err != nil {

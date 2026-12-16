@@ -1,0 +1,27 @@
+# Only for the disposable two-session browser test. Uses compose.yaml's
+# project-scoped volumes, never the demo bind mounts.
+x-test-users: &test-users "demo:reviewer+workspace:gpb-demo,anna:reviewer:!,ivan:reviewer:!,another:reviewer:demo-another"
+services:
+  api:
+    image: gpb-local-full-api:dev
+    environment:
+      APP_USERS: *test-users
+      SEED_FILE: ""
+  worker:
+    image: gpb-local-full-worker:dev
+    environment:
+      APP_USERS: *test-users
+      SEED_FILE: ""
+      MANUAL_REVIEW_WITHOUT_AI: "true"
+      LLM_MODEL: ""
+      LLM_API_KEY: ""
+      LLM_BASE_URL: ""
+  frontend:
+    image: gpb-local-full-frontend:dev
+    build:
+      context: .
+      dockerfile: deploy/local-full/frontend.Dockerfile
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8095:80"

@@ -27,6 +27,8 @@ type Store struct{ pool *pgxpool.Pool }
 
 // Tx contains writes and locking reads that must succeed or roll back together.
 type Tx interface {
+	SaveDirection(context.Context, domain.User, domain.DirectionInput, bool) (domain.Direction, error)
+	SavePlan(context.Context, domain.User, domain.Initiative, domain.Plan) error
 	LockKey(ctx context.Context, actor, operation, key string) (string, domain.Reply, bool, error)
 	SaveKey(ctx context.Context, actor, operation, key, hash string, reply domain.Reply) error
 	Audit(ctx context.Context, event domain.Event) error
@@ -36,12 +38,21 @@ type Tx interface {
 	SeedCard(ctx context.Context, externalID string, card domain.Card) error
 	LockCard(ctx context.Context, id string) (domain.Initiative, error)
 	UpdateCard(ctx context.Context, card domain.Card) error
+	HasHumanClarification(ctx context.Context, initiative string) (bool, error)
+	InsertMessage(ctx context.Context, initiative, version, actor, text string) (domain.Message, error)
+	CanGrant(ctx context.Context, user domain.User, role, scope string) (bool, error)
+	InsertDelegation(ctx context.Context, user domain.User, in domain.NewDelegation) (domain.Delegation, error)
+	RevokeDelegation(ctx context.Context, id string, user domain.User) error
+	SetObservers(ctx context.Context, id string, items []string) error
+	Access(ctx context.Context, initiative string, user domain.User) (domain.InitiativeAccess, error)
 	SetCurrentRun(ctx context.Context, initiative, run string) error
 
 	VersionBelongs(ctx context.Context, version, initiative string) (bool, error)
 	InsertVersion(ctx context.Context, file domain.File, base string, book checks.Book, data []byte) error
 	VersionInitiative(ctx context.Context, version string) (string, error)
 	VersionSHA(ctx context.Context, version string) (string, error)
+	PendingPublishRetrySafe(ctx context.Context, version, currentVersion string) (bool, error)
+	IsPublishRetry(ctx context.Context, run string) (bool, error)
 	PublishVersion(ctx context.Context, version string) (string, error)
 	ActivateVersion(ctx context.Context, job domain.Job) error
 
@@ -49,6 +60,7 @@ type Tx interface {
 	SavePrecheckContext(ctx context.Context, run string, context []byte, previousTask string) (string, error)
 	SavePrecheckResult(ctx context.Context, run string, public, aiInput []byte) error
 	WaitClarification(ctx context.Context, run string) error
+	RunInitiative(ctx context.Context, run string) (string, error)
 	LockRun(ctx context.Context, run string) (domain.RunState, error)
 	ResetRun(ctx context.Context, run string) error
 	Completed(ctx context.Context, run string) (bool, error)

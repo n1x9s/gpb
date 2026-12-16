@@ -18,7 +18,7 @@ SELECT jsonb_build_object(
         coalesce(t.card->>'process','') = i.process AND
         coalesce(t.card->>'expected_outcome','') = i.expected_outcome
     )
-), i.created_by, v.version_no IS NULL, t.status
+), i.created_by, v.version_no IS NULL, t.status, i.reviewer_id
 FROM runs t
 JOIN initiatives i ON i.id = t.initiative_id
 JOIN file_versions v ON v.id = t.version_id

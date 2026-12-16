@@ -8,6 +8,9 @@ import (
 // RegistryCard represents one initiative in the registry, with the most recent
 // completed financial assessment and the state of the current run.
 type RegistryCard struct {
+	AutoReturned         bool            `json:"auto_returned"`
+	BoardStatus          string          `json:"board_status,omitempty"`
+	VersionNo            *int            `json:"version_no,omitempty"`
 	ID                   string          `json:"id"`
 	ExternalID           *string         `json:"external_id"`
 	Title                string          `json:"title"`
@@ -17,6 +20,8 @@ type RegistryCard struct {
 	Process              string          `json:"process"`
 	ExpectedOutcome      string          `json:"expected_outcome"`
 	CreatedBy            string          `json:"created_by"`
+	ReviewerID           string          `json:"reviewer_id"`
+	ExecutorID           string          `json:"executor_id"`
 	Source               string          `json:"source"`
 	Revision             int64           `json:"revision"`
 	CurrentVersionID     *string         `json:"current_version_id"`
@@ -56,6 +61,8 @@ type CardDetail struct {
 	HistoryURL      string           `json:"history_url"`
 	Versions        []VersionSummary `json:"versions"`
 	SnapshotCurrent *bool            `json:"snapshot_current"`
+	CanReview       bool             `json:"can_review"`
+	ObserverOnly    bool             `json:"observer_only"`
 }
 
 type FileVersion struct {
@@ -101,6 +108,7 @@ type PreviousReview struct {
 	Decision     string    `json:"decision"`
 	Comment      string    `json:"comment"`
 	ReviewerID   string    `json:"reviewer_id"`
+	ReviewMode   string    `json:"review_mode"`
 	Revision     int64     `json:"revision"`
 	CreatedAt    time.Time `json:"created_at"`
 }
@@ -143,6 +151,9 @@ type AuditEntry struct {
 }
 
 type Analytics struct {
+	Financial     json.RawMessage      `json:"financial"`
+	Estimates     json.RawMessage      `json:"estimates"`
+	Imported      json.RawMessage      `json:"imported"`
 	Total         int64                `json:"total"`
 	Counts        []CountByDepartment  `json:"counts"`
 	Effects       []EffectByDepartment `json:"effects"`

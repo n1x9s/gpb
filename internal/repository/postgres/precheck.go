@@ -22,7 +22,13 @@ func (q *transaction) SavePrecheckContext(ctx context.Context, run string, conte
 }
 
 func (q *transaction) SavePrecheckResult(ctx context.Context, run string, public, aiInput []byte) error {
-	_, err := q.tx.Exec(ctx, `UPDATE runs SET precheck=$2::jsonb, precheck_ai_input=NULLIF($3,'')::jsonb WHERE id=$1`, run, string(public), string(aiInput))
+	// A workbook-level disclaimer applies to all of its sheets, including
+	// direct imported pairs. Store this alongside (not inside) the immutable packet.
+	var book checks.Book
+	if err := q.tx.QueryRow(ctx, `SELECT v.workbook FROM runs r JOIN file_versions v ON v.id=r.version_id WHERE r.id=$1`, run).Scan(&book); err != nil {
+		return err
+	}
+	_, err := q.tx.Exec(ctx, `UPDATE runs SET precheck=$2::jsonb||jsonb_build_object('conditional_units',$4::boolean), precheck_ai_input=NULLIF($3,'')::jsonb WHERE id=$1`, run, string(public), string(aiInput), book.ConditionalUnits())
 	return err
 }
 
@@ -72,10 +78,10 @@ func (s *Store) Precheck(ctx context.Context, run string) (domain.View[json.RawM
  'draft_selection', coalesce(t.precheck->'draft_selection','{}'::jsonb),
  'error', coalesce(t.precheck->'error','null'::jsonb),
  'context', coalesce(t.precheck_context,'null'::jsonb)
-), i.created_by, v.version_no IS NULL
+), i.created_by, v.version_no IS NULL, i.reviewer_id, i.id::text
  FROM runs t
  JOIN initiatives i ON i.id=t.initiative_id
  JOIN file_versions v ON v.id=t.version_id
- WHERE t.id=$1`, run).Scan(&view.Data, &view.Owner, &view.Draft)
+ WHERE t.id=$1`, run).Scan(&view.Data, &view.Owner, &view.Draft, &view.Reviewer, &view.Initiative)
 	return view, translate(err)
 }

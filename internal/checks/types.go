@@ -1,6 +1,8 @@
 package checks
 
-const MethodVersion = "alliance-2025/registry-1"
+import "encoding/json"
+
+const MethodVersion = "alliance-2025/registry-5"
 
 type Problem struct {
 	Code      string `json:"code"`
@@ -24,9 +26,10 @@ type Cell struct {
 	FormulaUnreadable bool   `json:"formula_unreadable,omitempty"`
 }
 type Book struct {
-	SHA256 string   `json:"sha256,omitempty"`
-	Sheets []string `json:"sheets"`
-	Cells  []Cell   `json:"cells"`
+	PrecheckContext json.RawMessage `json:"precheck_context,omitempty"`
+	SHA256          string          `json:"sha256,omitempty"`
+	Sheets          []string        `json:"sheets"`
+	Cells           []Cell          `json:"cells"`
 }
 
 type Match struct {
@@ -48,6 +51,11 @@ type Comparison struct {
 	Reason  string `json:"reason"`
 }
 type Finding struct {
+	series      Ref
+	metric      string
+	MethodRule  string `json:"method_rule,omitempty"`
+	VerifiedBy  string `json:"verified_by,omitempty"`
+	Severity    string `json:"severity,omitempty"`
 	ID          string `json:"finding_id,omitempty"`
 	Pages       string `json:"pdf_pages,omitempty"`
 	Rule        string `json:"rule"`
@@ -67,6 +75,7 @@ type Amount struct {
 	Kopecks int64 `json:"kopecks"`
 }
 type Finance struct {
+	AutoReturned   bool            `json:"auto_returned,omitempty"`
 	Source         string          `json:"source"`
 	Reconciliation *Reconciliation `json:"reconciliation,omitempty"`
 	Status         string          `json:"status"`

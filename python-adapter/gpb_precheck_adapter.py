@@ -219,6 +219,8 @@ def process(envelope,path):
             with os.fdopen(fd,'wb') as f: f.write(data)
             extraction=parse(snapshot,task_id=envelope['task_id'],version_id=envelope['version_id'])
         frozen_extraction=_encode(extraction)
+        if req.get('gate_mode') in (None, 'document_sufficiency'):
+            req['import_money'] = True
         frozen_request=_encode(req)
         result=precheck(extraction,req)
         if _encode(extraction)!=frozen_extraction or _encode(req)!=frozen_request:

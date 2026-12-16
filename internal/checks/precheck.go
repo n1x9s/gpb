@@ -163,6 +163,13 @@ func ValidatePrecheckOutput(data []byte, in PrecheckInput) (PrecheckResult, erro
 		if !isJSONArray(top["questions"]) || json.Unmarshal(top["questions"], &questions) != nil || len(questions) == 0 {
 			return PrecheckResult{}, fmt.Errorf("needs_clarification requires questions")
 		}
+		if raw, ok := top["discovery"]; ok && !isJSONNull(raw) {
+			discovery, err := validateDiscovery(raw)
+			if err != nil {
+				return PrecheckResult{}, err
+			}
+			public["discovery"] = discovery
+		}
 		result.Public, err = json.Marshal(public)
 		if err != nil {
 			return PrecheckResult{}, err
@@ -188,6 +195,15 @@ func ValidatePrecheckOutput(data []byte, in PrecheckInput) (PrecheckResult, erro
 		if err = validateAIInput(top["ai_input"], in, result.RulesVersion); err != nil {
 			return PrecheckResult{}, err
 		}
+		var packet map[string]json.RawMessage
+		if err = json.Unmarshal(top["ai_input"], &packet); err != nil {
+			return PrecheckResult{}, err
+		}
+		for _, field := range []string{"imported", "estimates"} {
+			if rows, ok := packet[field]; ok {
+				public[field] = rows
+			}
+		}
 		result.AIInput = append(json.RawMessage(nil), top["ai_input"]...)
 		result.Public, err = json.Marshal(public)
 		if err != nil {
@@ -197,6 +213,87 @@ func ValidatePrecheckOutput(data []byte, in PrecheckInput) (PrecheckResult, erro
 	default:
 		return PrecheckResult{}, fmt.Errorf("unknown status")
 	}
+}
+
+// Copy only the documented discovery fields, never arbitrary adapter data.
+// The endpoint further restricts this view to the initiative owner.
+func validateDiscovery(raw json.RawMessage) (map[string]any, error) {
+	invalid := func() (map[string]any, error) { return nil, fmt.Errorf("invalid discovery") }
+	if len(raw) > 256<<10 {
+		return invalid()
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(raw, &top) != nil || top == nil || !isJSONArray(top["sheets"]) || !isJSONArray(top["options"]) {
+		return invalid()
+	}
+	var sheets []map[string]json.RawMessage
+	var options []map[string]json.RawMessage
+	if json.Unmarshal(top["sheets"], &sheets) != nil || json.Unmarshal(top["options"], &options) != nil || len(sheets) > 100 || len(options) > 100 {
+		return invalid()
+	}
+	copyString := func(src map[string]json.RawMessage, dst map[string]any, key string, required bool) bool {
+		raw, ok := src[key]
+		if !ok {
+			return !required
+		}
+		var val string
+		if !decodeString(raw, &val) || len(val) > 4096 {
+			return false
+		}
+		dst[key] = val
+		return true
+	}
+	cleanSheets := make([]map[string]any, 0, len(sheets))
+	for _, src := range sheets {
+		dst := map[string]any{}
+		if src == nil || !copyString(src, dst, "name", true) || !copyString(src, dst, "role", true) {
+			return invalid()
+		}
+		cleanSheets = append(cleanSheets, dst)
+	}
+	cleanOptions := make([]map[string]any, 0, len(options))
+	for _, src := range options {
+		dst := map[string]any{}
+		if src == nil || !copyString(src, dst, "title", true) || !copyString(src, dst, "sheet", true) || !copyString(src, dst, "range", true) || !copyString(src, dst, "summary", false) || !isJSONArray(src["values"]) || !isJSONArray(src["notes"]) {
+			return invalid()
+		}
+		var values []map[string]json.RawMessage
+		var notes []string
+		if json.Unmarshal(src["values"], &values) != nil || json.Unmarshal(src["notes"], &notes) != nil || len(values) > 500 || len(notes) > 100 {
+			return invalid()
+		}
+		cleanValues := make([]map[string]any, 0, len(values))
+		for _, v := range values {
+			item := map[string]any{}
+			for _, key := range []string{"label", "cell", "value", "period", "unit"} {
+				if v == nil || !copyString(v, item, key, true) {
+					return invalid()
+				}
+			}
+			cleanValues = append(cleanValues, item)
+		}
+		for _, note := range notes {
+			if len(note) > 4096 {
+				return invalid()
+			}
+		}
+		dst["values"] = cleanValues
+		dst["notes"] = notes
+		if raw, ok := src["related"]; ok {
+			var related []string
+			if !isJSONArray(raw) || json.Unmarshal(raw, &related) != nil || len(related) > 100 {
+				return invalid()
+			}
+			for _, v := range related {
+				if strings.TrimSpace(v) == "" || len(v) > 4096 {
+					return invalid()
+				}
+			}
+			dst["related"] = related
+		}
+		cleanOptions = append(cleanOptions, dst)
+	}
+	return map[string]any{"sheets": cleanSheets, "options": cleanOptions}, nil
 }
 
 func sanitizePrecheck(top map[string]json.RawMessage, in PrecheckInput, status string, rules *string) map[string]any {
@@ -422,7 +519,39 @@ func validateAIInputV1(input map[string]json.RawMessage, resultRules string, in 
 }
 
 func validateAIInputV2(input map[string]json.RawMessage, resultRules string, in PrecheckInput) error {
-	if err := requireExactKeys(input, v2Required); err != nil {
+	required := v2Required
+	if raw, ok := input["imported"]; ok {
+		required = append(append([]string{}, v2Required...), "imported")
+		var rows []struct {
+			Period        string `json:"period"`
+			Income        *int64 `json:"income"`
+			Expense       *int64 `json:"expense"`
+			IncomeSource  string `json:"income_source"`
+			Savings       *int64 `json:"savings,omitempty"`
+			SavingsSource string `json:"savings_source,omitempty"`
+			ExpenseSource string `json:"expense_source"`
+		}
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.DisallowUnknownFields()
+		if d.Decode(&rows) != nil || len(rows) == 0 {
+			return fmt.Errorf("invalid money rows")
+		}
+		seen := map[string]bool{}
+		const limit = 1<<53 - 1
+		for _, r := range rows {
+			if (r.Savings != nil) != (r.SavingsSource != "") || r.Savings != nil && (*r.Savings < 0 || *r.Savings > limit || r.SavingsSource == r.IncomeSource || r.SavingsSource == r.ExpenseSource) {
+				return fmt.Errorf("invalid savings or source")
+			}
+			if r.Period == "" || seen[r.Period] || r.Income == nil || r.Expense == nil || *r.Expense < 0 || *r.Expense > limit || *r.Income > limit || *r.Income < -limit || r.IncomeSource == "" || r.ExpenseSource == "" {
+				return fmt.Errorf("invalid money period, amount or source")
+			}
+			seen[r.Period] = true
+		}
+	}
+	if _, ok := input["estimates"]; ok {
+		required = append(append([]string{}, required...), "estimates")
+	}
+	if err := requireExactKeys(input, required); err != nil {
 		return err
 	}
 	var rules, policy, methodologyRules, note string
@@ -529,6 +658,9 @@ func validateAIInputV2(input map[string]json.RawMessage, resultRules string, in 
 		if !decodeString(area["sheet"], &sheet) || !names[sheet] {
 			return fmt.Errorf("v2 resolved area sheet not present in extraction")
 		}
+	}
+	if raw, ok := input["estimates"]; ok {
+		return validateEstimates(raw, input["resolved_areas"])
 	}
 	return nil
 }

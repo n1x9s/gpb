@@ -8,17 +8,18 @@ import (
 )
 
 type Config struct {
-	DatabaseURL string
-	FilesDir    string
-	SeedFile    string
-	Accounts    string
-	ListenAddr  string
-	Workers     int
-	ModelURL    string
-	ModelName   string
-	ModelKey    string
-	PrecheckDir string
-	PrecheckPy  string
+	DatabaseURL           string
+	FilesDir              string
+	SeedFile              string
+	Accounts              string
+	ListenAddr            string
+	Workers               int
+	ModelURL              string
+	ModelName             string
+	ModelKey              string
+	PrecheckDir           string
+	PrecheckPy            string
+	ManualReviewWithoutAI bool
 }
 
 func Load() (Config, error) {
@@ -33,6 +34,13 @@ func Load() (Config, error) {
 		ModelKey:    os.Getenv("LLM_API_KEY"),
 		PrecheckDir: env("PRECHECK_ADAPTER_DIR", "python-adapter"),
 		PrecheckPy:  env("PRECHECK_PYTHON", "python3"),
+	}
+	if raw := os.Getenv("MANUAL_REVIEW_WITHOUT_AI"); raw != "" {
+		manual, err := strconv.ParseBool(raw)
+		if err != nil {
+			return cfg, fmt.Errorf("MANUAL_REVIEW_WITHOUT_AI должен быть true или false")
+		}
+		cfg.ManualReviewWithoutAI = manual
 	}
 	// An empty connection string lets pgx use the standard PG* settings from Compose.
 	if cfg.DatabaseURL == "" && os.Getenv("PGHOST") == "" {

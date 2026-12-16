@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Реестр финансовых эффектов ИИ-проектов
   version: 1.0.0
-  description: Go API. Денежные агрегаты представлены в копейках. Все даты возвращаются с часовым поясом.
+  description: Обычный участник видит свои инициативы и назначенные ему проверки. Manager и admin имеют общий обзор. Назначение исполнителем не даёт прав чтения. Рублёвые агрегаты представлены в копейках. Условные единицы книги учитываются отдельно. Все даты возвращаются с часовым поясом.
 servers:
 - url: /api/v1
 security:
@@ -36,6 +36,70 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+        default:
+          $ref: '#/components/responses/Error'
+  /session:
+    post:
+      summary: Войти и создать локальную сессию
+      description: HTTP Basic при входе; HttpOnly SameSite cookie и CSRF-токен действуют восемь часов в одном процессе API.
+      responses:
+        '200':
+          description: Пользователь и csrf_token. Cookie передаётся через Set-Cookie.
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      summary: Восстановить активную cookie-сессию и получить csrf_token
+      responses:
+        '200':
+          description: Пользователь и csrf_token.
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      summary: Выйти из локальной сессии
+      parameters:
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Сессия удалена.
+        default:
+          $ref: '#/components/responses/Error'
+  /validators:
+    get:
+      summary: Доступные для назначения валидаторы
+      responses:
+        '200':
+          description: Логины пользователей с правом проверки
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+        default:
+          $ref: '#/components/responses/Error'
+  /users:
+    get:
+      summary: Пользователи, доступные для назначения исполнителем
+      description: Назначение не предоставляет дополнительных прав.
+      responses:
+        '200':
+          description: Логины и роли учётных записей.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
         default:
           $ref: '#/components/responses/Error'
   /initiatives:
@@ -73,11 +137,24 @@ paths:
     get:
       summary: Получить реестр
       parameters:
+      - name: board_status
+        in: query
+        schema: {type: string, enum: [draft, review, clarification, confirmed]}
+      - name: quarter
+        in: query
+        description: Квартал действующего финансового плана.
+        schema: {type: integer, minimum: 1, maximum: 4}
+      - name: participation
+        in: query
+        description: Участие автора, валидатора с учётом замещения или наблюдателя.
+        schema:
+          type: string
+          enum: [author, reviewer, observer]
       - name: q
         in: query
         schema:
           type: string
-        description: Подстрока без учёта регистра в названии, описании, процессе или результате.
+        description: Подстрока без учёта регистра в ID, названии, описании, процессе или результате.
       - name: department
         in: query
         schema:
@@ -272,6 +349,116 @@ paths:
                 $ref: '#/components/schemas/Accepted'
         default:
           $ref: '#/components/responses/Error'
+  /initiatives/{id}/role-transfers:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      summary: История передачи назначенных ролей инициативы
+      description: Показаны передачи существующих назначений; первое назначение не считается передачей.
+      responses:
+        '200':
+          description: Элементы от новых к старым.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RoleTransfer'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      summary: Передать назначенную роль другому участнику
+      description: Локальная демо-политика; не утверждённая банковская матрица. Автор/admin, с причиной и проверкой ревизии.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, target_id, reason, expected_revision]
+              properties:
+                role:
+                  type: string
+                  enum: [validator, executor]
+                target_id:
+                  type: string
+                reason:
+                  type: string
+                  maxLength: 1000
+                expected_revision:
+                  type: integer
+      responses:
+        '200':
+          description: Идентификатор инициативы и новая ревизия.
+        default:
+          $ref: '#/components/responses/Error'
+  /initiatives/{id}/messages:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    get:
+      summary: Обсуждение инициативы с привязкой к версии
+      description: Доступно пользователям с доступом к карточке; последние сообщения возвращаются первыми.
+      parameters:
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: Сообщения
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Message'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Добавить сообщение в обсуждение
+      description: Автор и время назначаются сервером, version_id должен совпадать с текущей версией; пустая строка допустима до загрузки файла.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema: {type: string, maxLength: 160}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                version_id: {type: string, description: Текущая версия или пустая строка}
+                text: {type: string, minLength: 1, maxLength: 4000}
+      responses:
+        '201':
+          description: Созданное сообщение
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Message'}
+        default: {$ref: '#/components/responses/Error'}
   /initiatives/{id}/history:
     get:
       summary: Версии, запуски, заключения и решения
@@ -596,10 +783,196 @@ paths:
                     type: integer
         default:
           $ref: '#/components/responses/Error'
+  /delegations:
+    get:
+      summary: Получить собственные замещения
+      description: Выдавший и получатель видят свои записи; workspace_admin видит все.
+      responses:
+        '200':
+          description: Замещения, включая отозванные.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Delegation'}
+    post:
+      summary: Создать ограниченное по времени замещение
+      description: Локальная демо-политика; период [start,end), без цепочек и пересечений.
+      parameters:
+      - {name: Idempotency-Key, in: header, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewDelegation'}
+      responses:
+        '201':
+          description: Созданное замещение.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Delegation'}
+  /delegations/{id}:
+    delete:
+      summary: Отозвать замещение
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Замещение отозвано.}
+  /initiatives/{id}/observers:
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Получить список наблюдателей
+      responses:
+        '200':
+          description: Список идентификаторов пользователей.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {type: string}}
+    put:
+      summary: Обновить список наблюдателей
+      description: Только автор/admin, с проверкой ревизии; не расширяет права на файлы и финансы.
+      parameters:
+      - {name: Idempotency-Key, in: header, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items, expected_revision]
+              properties:
+                items: {type: array, maxItems: 100, items: {type: string}}
+                expected_revision: {type: integer}
+      responses:
+        '200': {description: Идентификатор инициативы и новая ревизия.}
+  /directions:
+    get:
+      summary: Справочник направлений и доступные действия
+      responses:
+        '200':
+          description: Активные и архивные направления
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  can_create: {type: boolean}
+                  items: {type: array, items: {$ref: '#/components/schemas/Direction'}}
+    post:
+      summary: Создать направление с уникальным названием и кодом
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, code, lead, active]
+              properties:
+                name: {type: string, maxLength: 160}
+                code: {type: string, pattern: '^[A-Za-z0-9_-]{1,48}$'}
+                lead: {type: string}
+                active: {type: boolean}
+      responses:
+        '201':
+          description: Направление создано
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Direction'}
+        default: {$ref: '#/components/responses/Error'}
+  /directions/{code}:
+    patch:
+      summary: Изменить активность или руководителя направления
+      parameters:
+      - {name: code, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_revision, lead, active]
+              properties:
+                expected_revision: {type: integer}
+                lead: {type: string}
+                active: {type: boolean}
+      responses:
+        '200':
+          description: Направление обновлено
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Direction'}
+        default: {$ref: '#/components/responses/Error'}
+  /initiatives/{id}/financial-plan:
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Актуальные ручные показатели и сохранённые редакции
+      responses:
+        '200':
+          description: При отсутствии актуальных данных plan равен null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  can_edit: {type: boolean}
+                  estimates:
+                    type: array
+                    maxItems: 80
+                    items: {$ref: '#/components/schemas/Estimate'}
+                  imported:
+                    type: array
+                    description: Суммы актуальной задачи после одобрения. До решения доступен предварительный просмотр в ручном режиме.
+                    items: {$ref: '#/components/schemas/ImportedAmounts'}
+                  plan:
+                    type: object
+                    nullable: true
+                    allOf:
+                    - {$ref: '#/components/schemas/FinancialPlan'}
+                  history:
+                    type: array
+                    items:
+                      allOf:
+                      - {$ref: '#/components/schemas/FinancialPlan'}
+                      - type: object
+                        properties:
+                          actor: {type: string}
+                          revision: {type: integer}
+                          version_no: {type: integer}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      summary: Сохранить показатели после ручного одобрения актуального расчёта
+      parameters:
+      - {name: Idempotency-Key, in: header, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/FinancialPlan'}
+              - type: object
+                required: [expected_revision]
+                properties:
+                  expected_revision: {type: integer}
+      responses:
+        '200': {description: Идентификатор карточки и новая ревизия}
+        default: {$ref: '#/components/responses/Error'}
   /analytics:
     get:
       summary: Агрегировать инициативы, денежные эффекты и динамику
       parameters:
+      - {name: effect_year, in: query, schema: {type: integer, minimum: 1900, maximum: 2200}}
+      - {name: launch_year, in: query, schema: {type: integer, minimum: 1900, maximum: 2200}}
+      - {name: quarter, in: query, schema: {type: integer, minimum: 1, maximum: 4}}
+      - {name: team, in: query, schema: {type: string}}
       - name: q
         in: query
         schema:
@@ -672,6 +1045,76 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    NewDelegation:
+      type: object
+      required: [to, role, scope, start, end, timezone, reason]
+      properties:
+        to: {type: string}
+        role: {type: string, enum: [validator, reader, lead, admin]}
+        scope: {type: string, description: 'Название активного направления или workspace для admin.'}
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+        timezone: {type: string, description: 'IANA timezone для отображения; время абсолютное.'}
+        reason: {type: string, maxLength: 1000}
+    Delegation:
+      allOf:
+      - {$ref: '#/components/schemas/NewDelegation'}
+      - type: object
+        required: [id, from, revoked_at]
+        properties:
+          id: {type: string, format: uuid}
+          from: {type: string}
+          revoked_at: {type: string, format: date-time, nullable: true}
+    Direction:
+      type: object
+      properties:
+        name: {type: string}
+        code: {type: string}
+        lead: {type: string}
+        active: {type: boolean}
+        revision: {type: integer}
+        can_edit: {type: boolean}
+        can_assign: {type: boolean}
+    Kopecks:
+      type: integer
+      minimum: 0
+      maximum: 9007199254740991
+    Quarter:
+      type: object
+      required: [quarter, income, payroll, infrastructure, equipment, hiring]
+      properties:
+        quarter: {type: integer, minimum: 1, maximum: 4}
+        income: {$ref: '#/components/schemas/Kopecks'}
+        payroll: {$ref: '#/components/schemas/Kopecks'}
+        infrastructure: {$ref: '#/components/schemas/Kopecks'}
+        equipment: {$ref: '#/components/schemas/Kopecks'}
+        hiring: {$ref: '#/components/schemas/Kopecks'}
+    FinancialPlan:
+      type: object
+      required: [task_id, team, source, effect_year, launch_year, quarters]
+      properties:
+        task_id: {type: string, format: uuid}
+        team: {type: string, maxLength: 160}
+        source: {type: string, maxLength: 1000}
+        launch_year: {type: integer, minimum: 1900, maximum: 2200}
+        effect_year: {type: integer, minimum: 1900, maximum: 2200}
+        quarters:
+          type: array
+          description: Уникальные кварталы с явно указанными суммами в копейках.
+          minItems: 1
+          maxItems: 4
+          items: {$ref: '#/components/schemas/Quarter'}
+    Message:
+      type: object
+      required: [id, initiative_id, version_id, version_no, author_id, text, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        initiative_id: {type: string, format: uuid}
+        version_id: {type: string, description: Пустая строка до загрузки файла}
+        version_no: {type: integer, nullable: true}
+        author_id: {type: string}
+        text: {type: string}
+        created_at: {type: string, format: date-time}
     Error:
       type: object
       properties:
@@ -688,6 +1131,7 @@ components:
     User:
       type: object
       properties:
+        workspace_admin: {type: boolean, description: Управление направлениями без автоматического доступа к карточкам.}
         id:
           type: string
         role:
@@ -697,6 +1141,19 @@ components:
           - reviewer
           - manager
           - admin
+    RoleTransfer:
+      type: object
+      required: [id, role, from_id, to_id, reason, actor, revision, created_at]
+      properties:
+        id: {type: integer}
+        role: {type: string, enum: [validator, executor]}
+        from_id: {type: string}
+        to_id: {type: string}
+        reason: {type: string}
+        actor: {type: string}
+        version_id: {type: string, format: uuid, nullable: true}
+        revision: {type: integer}
+        created_at: {type: string, format: date-time}
     CardInput:
       type: object
       properties:
@@ -719,6 +1176,12 @@ components:
           type: string
         expected_outcome:
           type: string
+        reviewer_id:
+          type: string
+          description: Логин назначенного валидатора; пустая строка означает, что он не выбран.
+        executor_id:
+          type: string
+          description: Логин исполнителя; назначение не меняет права.
       required:
       - title
       - description
@@ -745,6 +1208,12 @@ components:
           type: string
         expected_outcome:
           type: string
+        reviewer_id:
+          type: string
+          description: Первичное назначение валидатора. Для замены используйте role-transfers с причиной.
+        executor_id:
+          type: string
+          description: Первичное назначение исполнителя. Для замены используйте role-transfers с причиной.
         expected_revision:
           type: integer
       required:
@@ -752,6 +1221,9 @@ components:
     Card:
       type: object
       properties:
+        auto_returned: {type: boolean, description: Автовозврат текущего расчёта на доработку.}
+        can_review: {type: boolean, description: Право проверять карточку с учётом замещения.}
+        observer_only: {type: boolean, description: Только чтение описания и обсуждения.}
         id:
           type: string
           format: uuid
@@ -776,6 +1248,10 @@ components:
           type: string
         created_by:
           type: string
+        reviewer_id:
+          type: string
+        executor_id:
+          type: string
         source:
           type: string
           enum:
@@ -783,6 +1259,14 @@ components:
           - mentor
         revision:
           type: integer
+        board_status:
+          type: string
+          enum: [draft, review, clarification, confirmed]
+          description: Статус доски в списке с учётом доступности решения.
+        version_no:
+          type: integer
+          nullable: true
+          description: Номер опубликованной версии в списке.
         current_version_id:
           type: string
           format: uuid
@@ -803,6 +1287,8 @@ components:
           - queued
           - running
           - waiting_clarification
+          - waiting_manual_review
+          - manual_reviewed
           - completed
           - failed
           nullable: true
@@ -901,6 +1387,9 @@ components:
     Finding:
       type: object
       properties:
+        method_rule: {type: string, enum: [F01,F02,F03,F04,F05,F06,F07,F08,F09]}
+        verified_by: {type: string, enum: [model,server]}
+        severity: {type: string, enum: [blocker, clarification, recommendation], description: Приоритет замечания определяет сервер.}
         finding_id:
           type: string
           format: uuid
@@ -953,6 +1442,7 @@ components:
     Finance:
       type: object
       properties:
+        auto_returned: {type: boolean, description: Система вернула расчёт на доработку. Решение проверяющего для этого результата недоступно.}
         source:
           type: string
           enum: [llm, fixture]
@@ -1016,6 +1506,8 @@ components:
           - queued
           - running
           - waiting_clarification
+          - waiting_manual_review
+          - manual_reviewed
           - completed
           - failed
         step:
@@ -1025,6 +1517,7 @@ components:
           - precheck
           - novelty
           - finance
+          - manual_review
           - done
         attempt:
           type: integer
@@ -1087,6 +1580,8 @@ components:
           - queued
           - running
           - waiting_clarification
+          - waiting_manual_review
+          - manual_reviewed
           - completed
           - failed
         publication_status:
@@ -1098,6 +1593,7 @@ components:
           - precheck
           - novelty
           - finance
+          - manual_review
           - done
         status_url:
           type: string
@@ -1138,6 +1634,32 @@ components:
           type: string
           format: date-time
           nullable: true
+    Estimate:
+      type: object
+      description: Отдельная оценка из подтверждённой области в исходных единицах. Не включается в PnL.
+      required: [kind, amount, unit, period, source, label, warning]
+      properties:
+        kind: {type: string, enum: [resource, potential_income, risk_limit]}
+        amount: {type: string, pattern: '^[0-9]{1,16}(\.[0-9]{1,12})?$'}
+        unit: {type: string, maxLength: 64}
+        period: {type: string, maxLength: 100}
+        source: {type: string, maxLength: 160}
+        label: {type: string, maxLength: 300}
+        warning: {type: string, maxLength: 600}
+    ImportedAmounts:
+      type: object
+      required: [period, income, expense, income_source, expense_source]
+      properties:
+        period: {type: string, description: Период ровно в формулировке источника.}
+        conditional_units:
+          type: boolean
+          description: При true значения выражены в сотых долях условной единицы книги. При false значения выражены в копейках. В ответе предварительной проверки признак задан на уровне всей книги.
+        income: {type: integer, format: int64, description: Доход в сотых долях единицы.}
+        expense: {type: integer, format: int64, minimum: 0, description: Неотрицательный расход в сотых долях единицы.}
+        savings: {type: integer, format: int64, minimum: 0, description: Сокращение сопоставимых расходов в сотых долях единицы.}
+        savings_source: {type: string}
+        income_source: {type: string}
+        expense_source: {type: string}
     PrecheckRequest:
       type: object
       required:
@@ -1153,6 +1675,36 @@ components:
         context:
           type: object
           description: Пользовательский снимок уточнений; серверные identity, context_version и хеш подставляет сервер.
+          properties:
+            money_unit:
+              type: string
+              enum: [RUB]
+              description: Подтверждение номинального масштаба. В учебной книге с признаком conditional_units сохраняются условные единицы.
+            money_answers:
+              type: object
+              description: Недостающие денежные значения в единицах книги и их источники. Для известного периода ключ содержит его после двоеточия (например expense:T+1).
+              additionalProperties: {$ref: '#/components/schemas/MoneyAnswer'}
+              properties:
+                income: {$ref: '#/components/schemas/MoneyAnswer'}
+                expense: {$ref: '#/components/schemas/MoneyAnswer'}
+            money_cells:
+              type: object
+              required: [sheet, confirmed]
+              description: Подтверждённые адреса на одном листе; income или expense (или оба) обязательны. Пустые адреса не принимаются.
+              properties:
+                sheet: {type: string, minLength: 1}
+                income: {type: string, pattern: '^\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}$'}
+                expense: {type: string, pattern: '^\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}$'}
+                confirmed: {type: boolean, enum: [true]}
+              anyOf:
+              - required: [income]
+              - required: [expense]
+    MoneyAnswer:
+      type: object
+      required: [value, source]
+      properties:
+        value: {type: string, example: '12.34'}
+        source: {type: string}
     Precheck:
       type: object
       required:
@@ -1194,6 +1746,9 @@ components:
           items:
             type: object
             additionalProperties: true
+        conditional_units:
+          type: boolean
+          description: Признак условных единиц для всех строк imported из книги.
         draft_selection:
           type: object
           additionalProperties: true
@@ -1202,6 +1757,50 @@ components:
           items:
             type: object
             additionalProperties: true
+        estimates:
+          type: array
+          maxItems: 80
+          items: {$ref: '#/components/schemas/Estimate'}
+        imported:
+          type: array
+          description: Суммы по периодам и источникам в сотых долях единицы книги.
+          items: {$ref: '#/components/schemas/ImportedAmounts'}
+        discovery:
+          type: object
+          description: Варианты только при needs_clarification и только автору инициативы; related содержит связанные диапазоны того же листа.
+          required: [sheets, options]
+          properties:
+            sheets:
+              type: array
+              items:
+                type: object
+                required: [name, role]
+                properties:
+                  name: {type: string}
+                  role: {type: string}
+            options:
+              type: array
+              items:
+                type: object
+                required: [title, sheet, range, values, notes]
+                properties:
+                  title: {type: string}
+                  sheet: {type: string}
+                  range: {type: string}
+                  summary: {type: string}
+                  related: {type: array, items: {type: string}}
+                  notes: {type: array, items: {type: string}}
+                  values:
+                    type: array
+                    items:
+                      type: object
+                      required: [label, cell, value, period, unit]
+                      properties:
+                        label: {type: string}
+                        cell: {type: string}
+                        value: {type: string}
+                        period: {type: string}
+                        unit: {type: string}
         error:
           type: object
           nullable: true
@@ -1232,6 +1831,11 @@ components:
           - changes_requested
         comment:
           type: string
+          description: Непустой комментарий обязателен при возврате и при одобрении расчёта со статусом insufficient_data или verification_error. Автовозврат исключает ручное решение.
+        review_mode:
+          type: string
+          enum: [ai, manual_without_ai]
+          description: Для ручного решения после precheck передать manual_without_ai; без поля используется существующий AI-путь.
         result_id:
           type: string
           format: uuid
@@ -1277,6 +1881,48 @@ components:
     Analytics:
       type: object
       properties:
+        estimates:
+          type: array
+          description: Актуальные записи по последнему одобрению ручной или финансовой модельной проверки. Периоды показаны отдельно. Условные единицы исключены из рублёвых итогов. Фильтры годов, квартала или команды исключают записи без квартального плана.
+          items:
+            allOf:
+            - {$ref: '#/components/schemas/Estimate'}
+            - type: object
+              required: [id, title, department]
+              properties:
+                id: {type: string, format: uuid}
+                title: {type: string}
+                department: {type: string}
+        imported:
+          type: array
+          description: Актуальные записи по последнему одобрению ручной или финансовой модельной проверки. Периоды показаны отдельно. Условные единицы исключены из рублёвых итогов. Фильтры годов, квартала или команды исключают записи без квартального плана.
+          items:
+            allOf:
+            - {$ref: '#/components/schemas/ImportedAmounts'}
+            - type: object
+              required: [id, title, department]
+              properties:
+                id: {type: string, format: uuid}
+                title: {type: string}
+                department: {type: string}
+        financial:
+          type: array
+          description: Текущие ручные показатели по годам, кварталам, командам и направлениям в копейках.
+          items:
+            type: object
+            properties:
+              department: {type: string}
+              team: {type: string}
+              launch_year: {type: integer}
+              effect_year: {type: integer}
+              quarter: {type: integer}
+              quarter_complete: {type: boolean, description: Все планы года в выбранном срезе содержат этот квартал.}
+              initiatives: {type: integer}
+              income: {type: integer}
+              payroll: {type: integer}
+              infrastructure: {type: integer}
+              equipment: {type: integer}
+              hiring: {type: integer}
         total:
           type: integer
         counts:

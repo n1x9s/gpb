@@ -84,10 +84,10 @@ describe('fixture repository',()=>{
    const {storage}=setup();const old=JSON.parse(storage.getItem(STORAGE_KEY)!);old.schema=4;
    for(const initiative of old.initiatives) for(const version of initiative.versions){delete version.contentRevision;for(const run of version.processing)delete run.contentRevision;}
    storage.setItem(STORAGE_KEY,JSON.stringify(old));const restored=new FixtureRepository(storage);
-   expect(restored.notice).toContain('сброшены');expect(JSON.parse(storage.getItem(STORAGE_KEY)!).schema).toBe(5);
+   expect(restored.notice).toContain('Восстановлены исходные значения');expect(JSON.parse(storage.getItem(STORAGE_KEY)!).schema).toBe(5);
    expect(restored.get('DEMO-042').versions.find(v=>v.id==='v2')?.processing[0].contentRevision).toBe('fixture-DEMO-042-v2');
  });
- it('recovers corrupt and incompatible data with notice',()=>{for(const raw of ['{','{"schema":99,"initiatives":[]}','{"schema":3,"initiatives":[]}','{"schema":4,"initiatives":[]}']) { const s=new Memory(); s.setItem(STORAGE_KEY,raw); const repo=new FixtureRepository(s); expect(repo.notice).toContain('сброшены'); expect(repo.list()).toHaveLength(7); }});
+ it('recovers corrupt and incompatible data with notice',()=>{for(const raw of ['{','{"schema":99,"initiatives":[]}','{"schema":3,"initiatives":[]}','{"schema":4,"initiatives":[]}']) { const s=new Memory(); s.setItem(STORAGE_KEY,raw); const repo=new FixtureRepository(s); expect(repo.notice).toContain('Восстановлены исходные значения'); expect(repo.list()).toHaveLength(7); }});
  it('surfaces read errors and does not publish failed writes',()=>{const {repo,storage}=setup(); storage.writeFail=true; expect(()=>repo.message('DEMO-042','lost')).toThrow(); expect(repo.get('DEMO-042').events.some(e=>e.text==='lost')).toBe(false); storage.readFail=true; expect(()=>new FixtureRepository(storage)).toThrow('прочитать'); });
 });
 

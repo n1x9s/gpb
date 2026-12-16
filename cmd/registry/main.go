@@ -72,7 +72,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	model := checks.Model{BaseURL: cfg.ModelURL, Model: cfg.ModelName, Key: cfg.ModelKey}
 	precheck := checks.Adapter{Dir: cfg.PrecheckDir, Python: cfg.PrecheckPy, Timeout: 60 * time.Second}
-	pipeline := &service.Pipeline{Repo: repo, Archive: archive, Analyzer: model, Precheck: precheck, ModelName: cfg.ModelName, MaxAttempts: 3}
+	pipeline := &service.Pipeline{Repo: repo, Archive: archive, Analyzer: model, Precheck: precheck, ModelName: cfg.ModelName, MaxAttempts: 3, ManualReviewWithoutAI: cfg.ManualReviewWithoutAI}
 	jobs := worker.Worker{Queue: repo, Pipeline: pipeline, Lease: time.Minute}
 	slog.Info("Воркер запущен", "concurrency", cfg.Workers, "model_configured", cfg.ModelURL != "" && cfg.ModelName != "")
 	var group sync.WaitGroup

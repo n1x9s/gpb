@@ -75,7 +75,7 @@ func (q *transaction) SaveFinance(ctx context.Context, id string, f checks.Finan
 }
 
 func (q *transaction) Advance(ctx context.Context, id, next, status string) error {
-	_, err := q.tx.Exec(ctx, `UPDATE runs SET step=$2,status=$3,attempt=0,available_at=now(),lease_until=NULL,lease_token=NULL,error_code=NULL,error_message=NULL,finished_at=CASE WHEN $3='completed' THEN now() END WHERE id=$1`, id, next, status)
+	_, err := q.tx.Exec(ctx, `UPDATE runs SET step=$2,status=$3,attempt=0,available_at=now(),lease_until=NULL,lease_token=NULL,error_code=NULL,error_message=NULL,finished_at=CASE WHEN $3 IN ('completed','manual_reviewed') THEN now() END WHERE id=$1`, id, next, status)
 	return err
 }
 

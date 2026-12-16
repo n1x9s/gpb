@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -30,10 +31,40 @@ func (tx *noveltyTransaction) SaveNovelty(_ context.Context, _ string, _ checks.
 	tx.blocked = reason != nil && *reason == "similar_initiatives"
 	return nil
 }
+func (tx *noveltyTransaction) SavePrecheckResult(_ context.Context, _ string, _ []byte, _ []byte) error {
+	return nil
+}
+func (tx *noveltyTransaction) WaitClarification(_ context.Context, _ string) error {
+	tx.status = "waiting_clarification"
+	return nil
+}
 func (tx *noveltyTransaction) Advance(_ context.Context, _ string, next, status string) error {
 	tx.next = next
 	tx.status = status
 	return nil
+}
+
+func TestPrecheckTransitionManualMode(t *testing.T) {
+	for _, test := range []struct {
+		name, precheck, next, status string
+		manual                       bool
+	}{
+		{"manual waits without AI", "ready_for_ai", "manual_review", "waiting_manual_review", true},
+		{"normal proceeds to model path", "ready_for_ai", "novelty", "queued", false},
+		{"incomplete still asks", "needs_clarification", "", "waiting_clarification", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tx := &noveltyTransaction{owned: true}
+			pipeline := service.Pipeline{Repo: memoryPipeline{tx: tx}, ManualReviewWithoutAI: test.manual}
+			result := service.StepResult{Precheck: &checks.PrecheckResult{Status: test.precheck, Public: json.RawMessage(`{}`)}}
+			if err := pipeline.Finish(context.Background(), domain.Job{Step: "precheck"}, result, nil, time.Second); err != nil {
+				t.Fatal(err)
+			}
+			if tx.next != test.next || tx.status != test.status {
+				t.Fatalf("got next=%s status=%s", tx.next, tx.status)
+			}
+		})
+	}
 }
 func (tx *noveltyTransaction) Checkpoint(_ context.Context, _, step string, _ any) error {
 	tx.checkpoints = append(tx.checkpoints, step)

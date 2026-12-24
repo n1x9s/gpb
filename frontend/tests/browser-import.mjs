@@ -75,6 +75,17 @@ async function check(area,missing=false,scenario=1){
  await author.getByRole('heading',{name:'Ручное рассмотрение'}).waitFor({timeout:30000});
  assert.equal(await button(author,'Сохранить решение').count(),0);
  console.log('PASS upload, scope and precheck',area);
+ const needsYear=scenario===1 && area!=='full';
+ if(needsYear){
+   await reviewer.goto(url);
+   await reviewer.getByText('Автор ещё не подтвердил год и тип эффекта.').waitFor();
+   await reviewer.getByLabel('Комментарий',{exact:true}).fill('Проверено на учебном примере');
+   assert.ok(await button(reviewer,'Сохранить решение').isDisabled());
+   await author.getByLabel('Год эффекта',{exact:true}).fill('2026');
+   await author.getByRole('combobox',{name:'Тип эффекта',exact:true}).selectOption('forecast');
+   await button(author,'Подтвердить год и тип').click();
+   await author.getByText('Год эффекта подтверждён · 2026 · Прогноз').waitFor();
+ }
  if(scenario!==1){
    await author.reload();
    await author.getByRole('heading',{name:'Ручное рассмотрение'}).waitFor();
@@ -117,6 +128,7 @@ async function check(area,missing=false,scenario=1){
  assert.equal(await button(reviewer,'Заполнить показатели').count(),0);
  await nav(author,'Аналитика');
  await author.reload();
+ await button(author,'По инициативе').click();
  const rows=author.locator('article').filter({hasText:title});
  await rows.first().waitFor();
  assert.equal(await rows.count(),area==='full'?8:1);
@@ -132,6 +144,7 @@ async function check(area,missing=false,scenario=1){
  assert.equal(excelLines.length,area==='full'?24:3);
  for(const line of excelLines) {
    const cols=line.split(';');
+   if(needsYear)assert.equal(cols[4],'"2026"');
    assert.equal(cols[6],'""');
    assert.notEqual(cols[12],'""');
    assert.equal(cols[13],'"у.е."');

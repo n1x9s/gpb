@@ -30,15 +30,16 @@ func (r *messageRepo) Messages(context.Context, string, domain.User, domain.Page
 
 type messageTx struct {
 	postgres.Tx
-	version string
-	saved   domain.Message
+	observer bool
+	version  string
+	saved    domain.Message
 }
 
 func (t *messageTx) LockCard(context.Context, string) (domain.Initiative, error) {
 	return domain.Initiative{Version: t.version}, nil
 }
 func (t *messageTx) Access(context.Context, string, domain.User) (domain.InitiativeAccess, error) {
-	return domain.InitiativeAccess{}, nil
+	return domain.InitiativeAccess{Observer: t.observer}, nil
 }
 func (t *messageTx) InsertMessage(_ context.Context, id, version, actor, text string) (domain.Message, error) {
 	t.saved = domain.Message{InitiativeID: id, VersionID: version, AuthorID: actor, Text: text}
@@ -71,5 +72,19 @@ func TestMessagesValidateVisibilityIdentityAndVersion(t *testing.T) {
 	}
 	if _, err = svc.AddMessage(ctx, req, "card", domain.NewMessage{VersionID: v, Text: "x"}); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("visibility ignored for write: %v", err)
+	}
+}
+
+func TestObserverPostAndRevocation(t *testing.T) {
+	tx := &messageTx{observer: true}
+	svc := service.Initiatives{Repo: &messageRepo{tx: tx}}
+	req := domain.Request{User: domain.User{ID: "viewer", Role: domain.Author}}
+	msg := domain.NewMessage{Text: "Какой период?"}
+	if _, err := svc.AddMessage(context.Background(), req, "card", msg); err != nil {
+		t.Fatal(err)
+	}
+	tx.observer = false
+	if _, err := svc.AddMessage(context.Background(), req, "card", msg); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatal(err)
 	}
 }

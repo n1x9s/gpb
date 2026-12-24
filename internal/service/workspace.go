@@ -78,3 +78,42 @@ func (s Initiatives) SavePlan(ctx context.Context, r domain.Request, id string, 
 		return domain.EditResult{ID: id, Revision: c.Revision + 1}, audit(ctx, tx, r, id, c.Version, c.Run, "financial_plan_saved", "Валидатор сохранил показатели для аналитики.", map[string]int64{"revision": c.Revision + 1})
 	})
 }
+
+func (s Initiatives) SavePeriod(ctx context.Context, r domain.Request, id string, in domain.PeriodInput) (domain.EditResult, error) {
+	var empty domain.EditResult
+	if in.Kind != "forecast" && in.Kind != "actual" {
+		return empty, domain.NewError(domain.Unprocessable, "invalid_effect_kind", "Выберите прогноз или факт.")
+	}
+	if in.Kind == "actual" {
+		m := in.Measurement
+		if m == nil || m.Kopecks == nil || *m.Kopecks > 9007199254740991 || *m.Kopecks < -9007199254740991 {
+			return empty, domain.NewError(domain.Unprocessable, "measurement_required", "Для факта нужны источник, сумма и описание замера.")
+		}
+		m.Source = strings.TrimSpace(m.Source)
+		m.Details = strings.TrimSpace(m.Details)
+		if m.Source == "" || m.Details == "" || utf8.RuneCountInString(m.Source) > 500 || utf8.RuneCountInString(m.Details) > 2000 || strings.ContainsRune(m.Source+m.Details, 0) {
+			return empty, domain.NewError(domain.Unprocessable, "invalid_measurement", "Укажите источник и описание замера.")
+		}
+	} else if in.Measurement != nil {
+		return empty, domain.NewError(domain.Unprocessable, "unexpected_measurement", "Замер можно указать только для факта.")
+	}
+	if in.Revision == nil || !domain.ValidID(in.Task) || in.Year < 1900 || in.Year > 2200 {
+		return empty, domain.NewError(domain.Unprocessable, "invalid_period", "Укажите год эффекта от 1900 до 2200.")
+	}
+	return command(ctx, s.Repo, r, in, func(tx postgres.Tx) (domain.EditResult, error) {
+		c, err := tx.LockCard(ctx, id)
+		if err != nil {
+			return empty, err
+		}
+		if c.Owner != r.User.ID {
+			return empty, domain.ErrForbidden
+		}
+		if c.Revision != *in.Revision || c.Run != in.Task {
+			return empty, domain.ErrRevision
+		}
+		if err = tx.SavePeriod(ctx, r.User, c, in); err != nil {
+			return empty, err
+		}
+		return domain.EditResult{ID: id, Revision: c.Revision + 1}, audit(ctx, tx, r, id, c.Version, c.Run, "effect_period_confirmed", "Автор подтвердил год и тип эффекта.", map[string]any{"kind": in.Kind, "revision": c.Revision + 1, "effect_year": int64(in.Year)})
+	})
+}

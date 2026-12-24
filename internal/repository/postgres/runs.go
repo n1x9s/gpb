@@ -56,6 +56,15 @@ func (q *transaction) Completed(ctx context.Context, run string) (bool, error) {
 }
 
 func (q *transaction) InsertReview(ctx context.Context, c domain.Initiative, r domain.Review, actor string) (string, error) {
+	if r.Decision == "approved" {
+		var missing bool
+		if err := q.tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pending_effect_year WHERE run_id=$1 AND (effect_year IS NULL OR effect_kind IS NULL OR (effect_kind='actual' AND (measurement IS NULL OR net_kopecks IS NULL OR (measurement->>'kopecks')::numeric IS DISTINCT FROM net_kopecks))))`, c.Run).Scan(&missing); err != nil {
+			return "", err
+		}
+		if missing {
+			return "", domain.NewError(domain.Conflict, "period_required", "Сначала автор должен подтвердить год и тип эффекта. Для факта нужен замер.")
+		}
+	}
 	var id string
 	err := q.tx.QueryRow(ctx, `INSERT INTO reviews(initiative_id,version_id,run_id,decision,comment,reviewer_id,revision,review_mode)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text`, c.ID, c.Version, c.Run, r.Decision, r.Comment, actor, c.Revision+1, r.ReviewMode).Scan(&id)

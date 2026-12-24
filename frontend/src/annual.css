@@ -1,0 +1,40 @@
+.hoverBar{position:relative;cursor:help;border-radius:3px;transition:filter .12s}
+.hoverBar:hover,.hoverBar:focus-visible{filter:brightness(.83);outline:2px solid #3667ba;outline-offset:2px}
+.amountTip{position:fixed;z-index:9999;pointer-events:none;display:grid;gap:4px;padding:12px 15px;max-width:min(256px,94vw);background:#102444;color:#fff;border-radius:8px;box-shadow:0 6px 24px #10244430;font-size:13px;overflow-wrap:anywhere}
+.amountTip small{color:#c3d6f5;font-size:12px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.amountTip strong{font-size:17px}
+.yr{margin:12px 0 24px;min-width:0;font-variant-numeric:tabular-nums}
+.yrHead,.yrSwitch{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.yrHead{justify-content:space-between}
+.yrHead label{display:flex;align-items:center;gap:8px}
+.yrHead h2,.yrHead h3{margin:12px 0}
+.yrSwitch button{background:#eef3fa;color:#345071;padding:9px 14px;font-weight:600}
+.yrSwitch button[aria-pressed=true]{background:#164fc1;color:white}
+.yr details{margin:18px 0;line-height:1.45;color:#496180}
+.yrItem{display:grid;grid-template-columns:2fr 1.5fr 1fr 1fr;align-items:center;gap:12px;padding:13px 0;border-top:1px solid #dfe6ef;overflow-wrap:anywhere}
+.yrItem button{padding:0;text-align:left;background:none;color:#155eef;font-weight:600;overflow-wrap:anywhere;white-space:normal}
+.yrItem button:hover{text-decoration:underline}
+.yrItem b{text-align:right}
+.yrItem span{font-size:13px;color:#51698a}
+.api-filters input[type=number][placeholder="Все годы"]{min-width:122px}
+.yrHead label{margin:0}
+.yearTotals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,395px),1fr));border-block:1px solid #dfe6ef;margin:8px 0 16px}
+.yearTotals>div{padding:18px 22px 18px 0;overflow-wrap:anywhere}
+.yearTotals>div+div{border-left:1px solid #dfe6ef;padding-left:22px}
+.yearTotals strong{display:block;font-size:clamp(22px,2vw,32px);letter-spacing:-.03em;margin-top:5px}
+.yearTotals small,.yrParts span,.colLegend,.colTitle{color:#516785;font-size:13px}
+.yrParts{display:flex;flex-wrap:wrap;gap:14px 20px;margin-top:16px;font-size:13px}
+.yrParts span{display:block;margin-bottom:4px}
+.yrParts i,.colLegend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.columns{min-width:0;margin:8px 0 22px}
+.colPlot{display:flex;overflow-x:auto;padding:8px 4px;gap:0}
+.colSet{flex:1 0 164px;text-align:center;min-width:0}
+.columns .bar-group{position:relative;display:flex;align-items:end;justify-content:center;gap:8px;height:174px;margin:0}
+.columns .bar-group:before{content:'';position:absolute;left:0;right:0;bottom:var(--base);height:1px;background:#ccd7e5}
+.columns .bar,.colSlot{width:28px;flex-shrink:0}
+.colTitle{padding:9px 5px 0;overflow-wrap:anywhere}
+.colLegend{display:flex;justify-content:center;flex-wrap:wrap;gap:8px 22px;margin-top:10px}
+@media(max-width:1050px){.yearTotals>div+div{padding-left:0;border-left:none;border-top:1px solid #dfe6ef}.yrItem{grid-template-columns:1fr;gap:6px}.yrItem b{text-align:left}}
+.reviewOutcome{display:inline-block;border-radius:4px;padding:4px 8px;font-size:13px;font-weight:500;color:#465873;background:#eef2f7}
+.reviewOutcome[data-decision="approved"]{background:#e2f5ef;color:#075e50}
+.reviewOutcome[data-decision="changes_requested"]{background:#fff2d6;color:#825008}

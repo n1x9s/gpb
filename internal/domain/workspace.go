@@ -41,6 +41,7 @@ type PlanInput struct {
 	Revision *int64 `json:"expected_revision"`
 }
 type PlanView struct {
+	Period    *EffectPeriod     `json:"period,omitempty"`
 	CanEdit   bool              `json:"can_edit"`
 	Plan      *Plan             `json:"plan"`
 	History   []PlanRevision    `json:"history"`
@@ -75,4 +76,28 @@ type PlanRevision struct {
 	Actor    string `json:"actor"`
 	Revision int64  `json:"revision"`
 	Version  int    `json:"version_no"`
+}
+
+type Measurement struct {
+	Source  string `json:"source"`
+	Details string `json:"details"`
+	Kopecks *int64 `json:"kopecks"`
+}
+type EffectPeriod struct {
+	Measurement   *Measurement `json:"measurement,omitempty"`
+	Kind          string       `json:"kind,omitempty"`
+	SuggestedKind string       `json:"suggested_kind,omitempty"`
+	CanEdit       bool         `json:"can_edit"`
+	Confirmed     int          `json:"confirmed,omitempty"`
+	Suggested     int          `json:"suggested,omitempty"`
+	Source        string       `json:"source,omitempty"`
+	Excel         string       `json:"excel,omitempty"`
+	Model         string       `json:"model,omitempty"`
+}
+type PeriodInput struct {
+	Measurement *Measurement `json:"measurement,omitempty"`
+	Kind        string       `json:"kind"`
+	Task        string       `json:"task_id"`
+	Revision    *int64       `json:"expected_revision"`
+	Year        int          `json:"effect_year"`
 }

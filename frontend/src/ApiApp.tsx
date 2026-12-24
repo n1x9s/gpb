@@ -1,8 +1,12 @@
+import {AnnualPanel,Columns} from './AnnualPanel';
+import type {Entry} from './annual';
+import {latestDecision} from './latestDecision';
+import { useLive } from './useLive';
 import { Sidebar } from './WorkspaceChrome';
 import { ProfileDialog } from './SettingsPage';
 import { EstimateBreakdown } from './EstimateBreakdown';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiClient, ApiError, money } from './apiClient';
+import { ApiClient, ApiError, money, decisionLabel } from './apiClient';
 import { PrecheckPanel, HistoricalPrecheck } from './PrecheckPanel';
 import type { PrecheckDraft } from './PrecheckPanel';
 import { findVersionLabel, versionLabel, attemptLabel } from './versionPresentation';
@@ -87,10 +91,10 @@ function RoleTransfers({client,card,canWrite,onUpdated}:{client:ApiClient;card:C
  if(!error&&!hasMore&&!transfers.length&&!(canWrite&&assigned))return null;
  return <section className="rule"><h2>Передача ответственности</h2>{transfers.length>0&&<ul>{transfers.map(item=><li key={item.id}>Валидатор: {item.from_id} → {item.to_id} · {item.reason} · {item.actor} · {new Date(item.created_at).toLocaleString('ru-RU')}</li>)}</ul>}{hasMore&&<button type="button" disabled={busy} onClick={()=>void loadMore()}>Показать ещё передачи</button>}{error&&<><Alert error={error}/><button type="button" onClick={()=>{setReload(n=>n+1);setUserReload(n=>n+1)}}>Повторить загрузку передач</button></>}{canWrite&&assigned&&!open&&<button type="button" onClick={()=>setOpen(true)}>Передать ответственность</button>}{canWrite&&assigned&&open&&<form onSubmit={async e=>{e.preventDefault();if(!target||!reason.trim()||!assigned)return;const payload={role:'validator',target_id:target,reason:reason.trim(),expected_revision:card.revision};setBusy(true);setError(null);try{await client.json(`/api/v1/initiatives/${encodeURIComponent(card.id)}/role-transfers`,'POST',payload,intent.key(JSON.stringify(payload)));intent.done();setReason('');setTarget('');setOpen(false);await onUpdated();setReload(n=>n+1)}catch(e){setError(explanation(e));if(e instanceof ApiError&&(e.status===403||e.status===404))void onUpdated()}finally{setBusy(false)}}}><p>Текущий валидатор: {assigned}</p><label>Новый участник <select value={target} onChange={e=>setTarget(e.target.value)}><option value="">Не выбран</option>{users.filter(u=>u.id!==assigned&&(u.role==='reviewer'||u.role==='admin')&&u.id!==card.created_by).map(u=><option key={u.id} value={u.id}>{u.id}</option>)}</select></label><label>Причина передачи <textarea maxLength={4000} value={reason} onChange={e=>setReason(e.target.value)}/></label><button type="submit" disabled={busy||!target||!reason.trim()||!assigned}>Сохранить передачу</button> <button type="button" onClick={()=>setOpen(false)}>Отмена</button></form>}</section>
 }
-function Discussion({client,card,canPost=true,onDenied}:{client:ApiClient;card:Card;canPost?:boolean;onDenied?:()=>Promise<unknown>}){
+function Discussion({client,card,canPost=true,onDenied,epoch}:{epoch?:number;client:ApiClient;card:Card;canPost?:boolean;onDenied?:()=>Promise<unknown>}){
  const [items,setItems]=useState<Message[]>([]),[text,setText]=useState(''),[error,setError]=useState<Notice|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[reload,setReload]=useState(0),[more,setMore]=useState(false);
  const intent=useIntent();
- useEffect(()=>{let active=true;setLoading(true);client.request<{items:Message[]}>(`/api/v1/initiatives/${encodeURIComponent(card.id)}/messages?limit=200&offset=0`).then(data=>{if(!Array.isArray(data.items))throw Error('Сервер вернул некорректное обсуждение.');if(active){setItems(data.items);setMore(data.items.length===200);setError(null)}}).catch(e=>{if(active){setError(explanation(e));if(e instanceof ApiError&&(e.status===403||e.status===404))void onDenied?.()}}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[client,card.id,reload]);
+ useEffect(()=>{let active=true;setLoading(true);client.request<{items:Message[]}>(`/api/v1/initiatives/${encodeURIComponent(card.id)}/messages?limit=200&offset=0`).then(data=>{if(!Array.isArray(data.items))throw Error('Сервер вернул некорректное обсуждение.');if(active){setItems(data.items);setMore(data.items.length===200);setError(null)}}).catch(e=>{if(active){setError(explanation(e));if(e instanceof ApiError&&(e.status===403||e.status===404))void onDenied?.()}}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[client,card.id,reload,epoch]);
  const loadMore=async()=>{setBusy(true);try{const data=await client.request<{items:Message[]}>(`/api/v1/initiatives/${encodeURIComponent(card.id)}/messages?limit=200&offset=${items.length}`);setItems(prev=>[...prev,...data.items.filter(item=>!prev.some(existing=>existing.id===item.id))]);setMore(data.items.length===200);setError(null)}catch(e){setError(explanation(e));if(e instanceof ApiError&&(e.status===403||e.status===404))void onDenied?.()}finally{setBusy(false)}};
  return <section className="rule"><h2>Обсуждение</h2><p className="muted">Текст сообщений доступен наблюдателям инициативы.</p>{loading?<p role="status">Загрузка обсуждения…</p>:items.length?items.map(m=><article className="message" key={m.id}><strong>{m.author_id}</strong><small> · {m.version_no?`Версия ${m.version_no}`:'До загрузки файла'} · {new Date(m.created_at).toLocaleString('ru-RU')}</small><p>{m.text}</p></article>):!error&&<p>Сообщений пока нет.</p>}{more&&<button type="button" disabled={busy} onClick={()=>void loadMore()}>Показать ещё</button>}<Alert error={error}/>{error&&<button type="button" onClick={()=>setReload(n=>n+1)}>Повторить загрузку обсуждения</button>}{canPost&&<form onSubmit={async e=>{e.preventDefault();const clean=text.trim();if(!clean||clean.length>4000)return;const payload={text:clean,version_id:card.current_version_id??''};setBusy(true);setError(null);try{const sent=await client.json<Message>(`/api/v1/initiatives/${encodeURIComponent(card.id)}/messages`,'POST',payload,intent.key(JSON.stringify(payload)));intent.done();setText('');setItems(prev=>prev.some(item=>item.id===sent.id)?prev:[sent,...prev])}catch(e){setError(explanation(e));if(e instanceof ApiError&&(e.status===403||e.status===404))void onDenied?.()}finally{setBusy(false)}}}><label htmlFor="api-message">Сообщение</label><textarea id="api-message" maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/><button type="submit" disabled={loading||busy||!text.trim()}>Отправить</button></form>}</section>
 }
@@ -133,7 +137,9 @@ function Registry({client,user,go,initialParticipation}:{client:ApiClient;user:U
    }).catch(()=>{});
    return ()=>{active=false};
  },[client,filterOpen]);
- const [filter,setFilter]=useState(draft),[offset,setOffset]=useState(0),[data,setData]=useState<{items:Card[];total:number}|null>(null),[error,setError]=useState<Notice|null>(null),[retry,setRetry]=useState(0);useEffect(()=>{let active=true;setData(null);setError(null);const q=new URLSearchParams({limit:'20',offset:String(offset)});if(participation!=='all')q.set('participation',participation);Object.entries(filter).forEach(([k,v])=>{if(v)q.set(k,v)});client.list(q).then(v=>{if(active)setData(v)}).catch(e=>{if(active)setError(explanation(e))});return()=>{active=false}},[client,filter,offset,retry,participation]);return <><div className="heading"><div><h1>Реестр инициатив</h1><p>Инициативы команды и их текущий статус</p></div>{user.role!=='manager'&&<button onClick={()=>go('/initiatives/new')}>Новая инициатива</button>}</div><div className="tabs" role="tablist" aria-label="Участие">{([['all','Доступные'],['author','Я автор'],['reviewer','Я валидатор'],['observer','Наблюдаю']] as const).map(([id,title])=><button type="button" role="tab" aria-selected={participation===id} className={participation===id?'selected':''} key={id} onClick={()=>{setOffset(0);go(({all:'/initiatives',author:'/my-initiatives',reviewer:'/assigned-reviews',observer:'/observed-initiatives'})[id])}}>{title}</button>)}</div>
+ const [live,setLive]=useState(0);
+ useLive("/api/v1/events",()=>setLive(n=>n+1));
+ const [filter,setFilter]=useState(draft),[offset,setOffset]=useState(0),[data,setData]=useState<{items:Card[];total:number}|null>(null),[error,setError]=useState<Notice|null>(null),[retry,setRetry]=useState(0);useEffect(()=>{let active=true;setError(null);const q=new URLSearchParams({limit:'20',offset:String(offset)});if(participation!=='all')q.set('participation',participation);Object.entries(filter).forEach(([k,v])=>{if(v)q.set(k,v)});client.list(q).then(v=>{if(active)setData(v)}).catch(e=>{if(active)setError(explanation(e))});return()=>{active=false}},[client,filter,offset,retry,participation,live]);return <><div className="heading"><div><h1>Реестр инициатив</h1><p>Инициативы команды и их текущий статус</p></div>{user.role!=='manager'&&<button onClick={()=>go('/initiatives/new')}>Новая инициатива</button>}</div><div className="tabs" role="tablist" aria-label="Участие">{([['all','Доступные'],['author','Я автор'],['reviewer','Я валидатор'],['observer','Наблюдаю']] as const).map(([id,title])=><button type="button" role="tab" aria-selected={participation===id} className={participation===id?'selected':''} key={id} onClick={()=>{setOffset(0);go(({all:'/initiatives',author:'/my-initiatives',reviewer:'/assigned-reviews',observer:'/observed-initiatives'})[id])}}>{title}</button>)}</div>
  <div className="toolbar">
    <label className="sr-only" htmlFor="search">Поиск по названию или ID</label>
    <input id="search" value={search} placeholder="Поиск по названию или ID" onChange={e=>setSearch(e.target.value)}/>
@@ -199,11 +205,22 @@ function initiativeDate(value:unknown){
 
 function Detail({client,user,id,go,initialFile}:{initialFile:File|null;client:ApiClient;user:User;id:string;go:(path:string)=>void}){
  const [card,setCard]=useState<Card|null>(null),[error,setError]=useState<Notice|null>(null),[loading,setLoading]=useState(true),[task,setTask]=useState<Task|null>(null),[taskError,setTaskError]=useState<Notice|null>(null),[hist,setHist]=useState<HistoryVersion[]|null>(null),[histError,setHistError]=useState<Notice|null>(null),[histOffset,setHistOffset]=useState(0),[histReload,setHistReload]=useState(0),[edit,setEdit]=useState<CardInput|null>(null),[editRevision,setEditRevision]=useState<number|null>(null),[editError,setEditError]=useState<Notice|null>(null),[file,setFile]=useState<File|null>(initialFile),[base,setBase]=useState<string|null>(null),[uploadError,setUploadError]=useState<Notice|null>(null),[actionError,setActionError]=useState<(Notice & {scope:string})|null>(null),[busy,setBusy]=useState(''),[decision,setDecision]=useState<'approved'|'changes_requested'>('approved'),[comment,setComment]=useState(''),[pollReload,setPollReload]=useState(0),[pendingUpload,setPendingUpload]=useState<{task_id:string;version_id?:string;baseTask:string|null;baseVersion:string|null}|null>(null),[syncWarning,setSyncWarning]=useState(''),[info,setInfo]=useState(''),[precheckReadyFor,setPrecheckReadyFor]=useState<string|null>(null),[expectedPrecheck,setExpectedPrecheck]=useState<{task:string;context:string}|null>(null);
+ const [periodPending,setPeriodPending]=useState(false);
  const detailRequest=useRef(0);const precheckDraft=useRef<{version:string;draft:PrecheckDraft}|null>(null);
  const editIntent=useIntent(),uploadIntent=useIntent(),runIntent=useIntent(),retryIntent=useIntent(),reviewIntent=useIntent();
  const refresh=useCallback(async()=>{const request=++detailRequest.current;try{const next=await client.detail(id);if(request===detailRequest.current){setCard(next);setError(null)}return next}catch(e){if(request===detailRequest.current){if(e instanceof ApiError&&(e.status===403||e.status===404)){setCard(null);setTask(null);setHist(null)}setError(explanation(e))}return null}finally{if(request===detailRequest.current)setLoading(false)}},[client,id]);
- useEffect(()=>{let active=true;setLoading(true);client.detail(id).then(v=>{if(active){setCard(v);setError(null)}}).catch(e=>{if(active)setError(explanation(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[client,id]);
- useEffect(()=>{if(!card||card.observer_only)return;let active=true;setHist(null);setHistError(null);client.history(id,histOffset).then(v=>{if(active)setHist(v.versions)}).catch(e=>{if(active)setHistError(explanation(e))});return()=>{active=false}},[client,id,histOffset,histReload,!!card,card?.observer_only]);
+ const [currentHistory,setCurrentHistory]=useState<HistoryVersion[]>([]);
+ const [epoch, setEpoch] = useState(0);
+ const syncCard = () => {
+   void refresh()
+   setHistReload(n=>n+1)
+   setEpoch(n=>n+1)
+ }
+ useLive('/api/v1/initiatives/'+encodeURIComponent(id)+'/events', syncCard)
+ useEffect(()=>{void refresh()},[refresh])
+ useEffect(()=>{if(!card||card.observer_only)return;let active=true;setHist(null);setHistError(null);Promise.all([client.history(id,histOffset),histOffset ? client.history(id,0) : null]).then(([page,first])=>{
+   if(active){setHist(page.versions);setCurrentHistory((first??page).versions)}
+ }).catch(e=>{if(active)setHistError(explanation(e))});return()=>{active=false}},[client,id,histOffset,histReload,!!card,card?.observer_only]);
  const pendingState=!pendingUpload||!card?'none':card.current_task_id===pendingUpload.task_id&&(!pendingUpload.version_id||card.current_version_id===pendingUpload.version_id)?'confirmed':card.current_task_id!==pendingUpload.baseTask||card.current_version_id!==pendingUpload.baseVersion?'conflict':'waiting';
  const currentTask=pendingState==='waiting'?pendingUpload!.task_id:card?.current_task_id;
  useEffect(()=>{if(pendingState==='confirmed'){setPendingUpload(null);setInfo('');setSyncWarning('')}else if(pendingState==='conflict'){setPendingUpload(null);setInfo('');setSyncWarning('Пока отправленная версия ожидала публикации, текущая версия или проверка изменилась. Показаны актуальные данные сервера; состояние отправленного файла смотрите в истории.')}},[pendingState]);
@@ -222,8 +239,21 @@ function Detail({client,user,id,go,initialFile}:{initialFile:File|null;client:Ap
   {registryLink}
   <div className="heading detail-heading"><div><h1>{card.title}</h1><p>Ваша роль: Наблюдатель</p></div></div>
   <div className="detail-grid initiative-layout">
-   <div><section>{description}</section><p className="notice">Вы наблюдаете инициативу. Файл и финансовые сведения недоступны.</p>
-    <Discussion client={client} card={card} canPost={false} onDenied={refresh}/>
+   <div><section>{description}</section><p className="notice">Вы наблюдаете инициативу. Можно обсуждать расчёт. Исходный Excel доступен автору и валидатору.</p>
+    <section className="rule"><h2>Финансовый эффект</h2>
+    {card.observer_summary?.length ? card.observer_summary.map((row,i)=>
+      <div key={i}>
+        <p><strong>{row.period}</strong> · {row.kind==='forecast'?'Прогноз':row.kind==='actual'?'Факт':'Тип эффекта не подтверждён'}</p>
+        <dl className="observer-values">
+          {"total" in row ? <div><dt>Сумма расчёта</dt><dd>{money(row.total)}</dd></div> : <>
+          <div><dt>Доход</dt><dd>{money(row.income,row.conditional)}</dd></div>
+          <div><dt>Экономия</dt><dd>{money(row.savings,row.conditional)}</dd></div>
+          <div><dt>Затраты</dt><dd>{money(row.expense,row.conditional)}</dd></div>
+          <div><dt>Чистый эффект</dt><dd>{money(row.net,row.conditional)}</dd></div></>}
+        </dl>
+      </div>) : <p className="muted">{card.current_version_id?'В текущей версии пока нет сводки для показа.':'Автор пока не загрузил расчёт.'}</p>}
+    </section>
+    <Discussion epoch={epoch} client={client} card={card} onDenied={refresh}/>
    </div>
    <aside className="participants"><h2>Участники</h2><p>Автор: {card.created_by}</p></aside>
   </div>
@@ -231,14 +261,14 @@ function Detail({client,user,id,go,initialFile}:{initialFile:File|null;client:Ap
  const canWrite=user.id===card.created_by||user.role==='admin';const canRun=canWrite||((user.role==='reviewer'||user.role==='admin')&&user.id===card.reviewer_id);const canReview=card.can_review===true;
  const visibleTask=task?.task_id===currentTask?task:null; const manualReview=visibleTask?.processing_status==='waiting_manual_review'&&visibleTask.step==='manual_review';const currentOk=!!visibleTask&&!taskError&&!error&&card.snapshot_current!==false&&visibleTask.task_id===card.current_task_id&&visibleTask.version_id===card.current_version_id&&(visibleTask.processing_status==='completed'||manualReview)&&precheckReadyFor===visibleTask.task_id; const noveltyOnly=visibleTask?.processing_status==='completed'&&visibleTask.block_reason==='similar_initiatives'&&!visibleTask.finance;
  const startEdit=()=>{setEdit({title:card.title,description:card.description,department:card.department,stage:card.stage,process:card.process||'',expected_outcome:card.expected_outcome||'',reviewer_id:card.reviewer_id||''});setEditRevision(card.revision);setEditError(null)};
- const currentFile=hist?.find(v=>v.version_id===card.current_version_id);
+ const currentFile=currentHistory.find(v=>v.version_id===card.current_version_id);
  const autoReturned=card.snapshot_current!==false&&(card.auto_returned===true||
    (visibleTask?.task_id===card.current_task_id&&visibleTask?.version_id===card.current_version_id&&visibleTask?.finance?.auto_returned===true));
  const financeStatus=visibleTask?.finance?.status;
  const explainApproval=decision==='approved'&&!manualReview&&!noveltyOnly&&
    (financeStatus==='insufficient_data'||financeStatus==='verification_error');
  const commentRequired=decision==='changes_requested'||explainApproval;
- const savedDecision=card.snapshot_current===true?currentFile?.reviews.find(r=>r.run_id===card.current_task_id)?.decision:null;
+ const savedDecision=card.snapshot_current===true?latestDecision(currentFile,card.current_task_id):null;
  const currentVersion=findVersionLabel(card.current_version_id,card.versions);
  const role=user.id===card.created_by?'Автор':user.id===card.reviewer_id?'Валидатор':canReview?'Валидатор · заместитель':user.role==='admin'?'Администратор':'Просмотр';
  const updated=initiativeDate('updated_at' in card?card.updated_at:null);
@@ -253,7 +283,7 @@ function Detail({client,user,id,go,initialFile}:{initialFile:File|null;client:Ap
   </div>
   <div className="initiative-actions">
    {card.current_version_id&&<button onClick={()=>void download(card.current_version_id!,currentFile?.filename||'Расчёт.xlsx')}>Скачать расчёт</button>}
-   <button onClick={()=>void refresh()}>Обновить</button>
+   <button onClick={syncCard}>Обновить</button>
   </div>
  </div>
  <Alert error={error}/>
@@ -270,8 +300,8 @@ function Detail({client,user,id,go,initialFile}:{initialFile:File|null;client:Ap
  <label htmlFor="api-file">{file===initialFile&&file?'Выбрать другой Excel':'Выбрать Excel'}</label><input id="api-file" type="file" accept=".xlsx" onChange={e=>{setFile(e.target.files?.[0]??null);setBase(card.current_version_id);uploadIntent.done();setUploadError(null)}}/><p className="muted">Поддерживается только XLSX. Файл будет отправлен только после нажатия кнопки. {file?`Основа выбранного файла: ${base?findVersionLabel(base,card.versions):'первая версия'}.`:'Основа будет зафиксирована при выборе файла.'}</p><button className="primary" disabled={!file||!!busy} onClick={async()=>{if(!file)return;if(!file.name.toLowerCase().endsWith('.xlsx')){setUploadError({text:'Поддерживается только XLSX; форматы XLS и XLSM не поддерживаются.'});return}setBusy('upload');setUploadError(null);try{const sig=JSON.stringify([id,file.name,file.size,file.lastModified,base]);const accepted=await client.upload(id,file,base,uploadIntent.key(sig));uploadIntent.done();setFile(null);const input=document.getElementById('api-file') as HTMLInputElement|null;if(input)input.value='';setInfo('Файл принят в очередь. Номер версии появится после публикации.');setSyncWarning('');setPendingUpload({task_id:accepted.task_id,version_id:accepted.version_id,baseTask:card.current_task_id,baseVersion:card.current_version_id});setTask(null);await refresh();setPollReload(n=>n+1);setHistReload(n=>n+1)}catch(e){setUploadError(explanation(e));if(e instanceof ApiError&&e.status===409)await refresh()}finally{setBusy('')}}}>Отправить файл на проверку</button><Alert error={uploadError}/>{info&&<p role="status">{info}</p>}</>}
  {syncWarning&&<p role="status" className="notice">{syncWarning}</p>}{pendingState==='waiting'&&<p className="notice">Отправленная проверка ещё не подтверждена сервером как текущая; текущая версия карточки указана выше.</p>}{taskError&&<><Alert error={taskError}/><button onClick={()=>setPollReload(x=>x+1)}>Повторить получение статуса</button></>}{currentTask&&!visibleTask&&!taskError&&<p role="status">Загрузка состояния проверки…</p>}{visibleTask&&<><p>{pendingState==='waiting'?'Отправленная проверка (ещё не текущая)':'Текущая проверка'}: <strong>{label(visibleTask.processing_status)}</strong> · {label(visibleTask.step)}</p><p>{findVersionLabel(visibleTask.version_id,card.versions)} · {attemptLabel(visibleTask.attempt)}</p>{visibleTask.error_message&&<p role="alert" className="error">{visibleTask.error_message} {visibleTask.error_code&&`(${visibleTask.error_code})`}</p>}{visibleTask.block_reason&&<p className="notice">Причина: {visibleTask.block_reason}</p>}{visibleTask.processing_status==='completed'&&<><p>Обработка завершена; решение человека отображается отдельно.</p><FinanceView finance={visibleTask.finance}/>{visibleTask.novelty&&<p>Новизна: {label(visibleTask.novelty.status)} · источник: {visibleTask.novelty.source||'не указан'}</p>}</>}{canRun&&visibleTask.processing_status==='failed'&&visibleTask.error_code!=='base_version_conflict'&&<button disabled={!!busy} onClick={()=>void mutate('retry',()=>client.request(`/api/v1/tasks/${encodeURIComponent(visibleTask.task_id)}/retry`,{method:'POST'},retryIntent.key(visibleTask.task_id)),()=>retryIntent.done())}>Повторить после сбоя</button>}{visibleTask.error_code==='base_version_conflict'&&<p>Версии изменились параллельно. Сверьте данные и загрузите объединённый файл на актуальной основе.</p>}</>}
  {visibleTask&&<PrecheckPanel key={visibleTask.task_id} client={client} taskId={visibleTask.task_id} versionId={visibleTask.version_id} card={card} canEdit={canWrite&&visibleTask.task_id===card.current_task_id&&visibleTask.version_id===card.current_version_id} taskStatus={visibleTask.processing_status} attempt={visibleTask.attempt} onAccessDenied={refresh} expectedContext={expectedPrecheck?.task===visibleTask.task_id?expectedPrecheck.context:undefined} draft={precheckDraft.current?.version===visibleTask.version_id?precheckDraft.current.draft:undefined} onDraftChange={draft=>{precheckDraft.current={version:visibleTask.version_id,draft}}} onReady={ready=>setPrecheckReadyFor(ready?visibleTask.task_id:null)} onStarted={accepted=>{setPrecheckReadyFor(null);setExpectedPrecheck({task:accepted.task_id,context:accepted.context_version!});setTask(null);setSyncWarning('');setInfo('Уточнения приняты. Проверка запущена.');setPendingUpload({task_id:accepted.task_id,version_id:accepted.version_id??visibleTask.version_id,baseTask:card.current_task_id,baseVersion:card.current_version_id});void refresh();setPollReload(n=>n+1);setHistReload(n=>n+1)}}/>}{card.current_version_id&&canRun&&<button disabled={!!busy} onClick={()=>void mutate('run',()=>client.json<Accepted>(`/api/v1/file-versions/${encodeURIComponent(card.current_version_id!)}/tasks`,'POST',{expected_revision:card.revision},runIntent.key(JSON.stringify([card.current_version_id,card.revision]))),()=>{runIntent.done();setPendingUpload(null);setInfo('')})}>Новый прогон текущей версии</button>}<Alert error={actionError?.scope==='run'||actionError?.scope==='retry'?actionError:null}/></section>
- <FinancialPlan client={client} card={card} onUpdated={refresh}/>
- <Discussion client={client} card={card} onDenied={refresh}/>
+ <FinancialPlan onPeriodPending={setPeriodPending} client={client} card={card} onUpdated={refresh}/>
+ <Discussion epoch={epoch} client={client} card={card} onDenied={refresh}/>
  <section className="rule"><h2>История версий и решений</h2>{hist&&hist.length>1&&<div className="initiative-actions">
   {hist.map((v,i)=><button key={v.version_id} onClick={()=>document.getElementById('history-version-'+i)?.focus()}>{versionLabel(v.version_no)}{v.version_id===card.current_version_id?' · текущая':''}</button>)}
  </div>}{histError&&<><Alert error={histError}/><button onClick={()=>setHistReload(n=>n+1)}>Повторить</button></>}{!hist&&!histError&&<p role="status">Загрузка истории…</p>}{hist?.length===0&&<p>Версий на этой странице нет.</p>}{hist?.map((v,i)=><article key={v.version_id} className="api-history archive-detail" id={'history-version-'+i} tabIndex={-1}>
@@ -299,8 +329,8 @@ function Detail({client,user,id,go,initialFile}:{initialFile:File|null;client:Ap
  </aside>
  </div>
  <div className="decision initiative-decision">
-  <section><h2>{manualReview?'Ручное рассмотрение':noveltyOnly?'Решение по новизне / похожести':'Решение проверяющего'}</h2>{manualReview&&<p className="notice">Проверка ИИ и финансовое заключение не выполнялись. Решение относится только к ручному рассмотрению предоставленных данных.</p>}{noveltyOnly&&<p className="notice">Финансовая проверка не выполнялась. Решение относится только к результату проверки новизны и похожести; это не подтверждение финансового эффекта.</p>}{card.snapshot_current===false&&<p className="notice">Карточка изменилась после запуска. Для решения запустите проверку актуальной версии.</p>}{autoReturned?<p>Решение недоступно до проверки исправленного расчёта.</p>:visibleTask?.processing_status==='manual_reviewed'?<p>Решение сохранено.</p>:!canReview?<p>Действие доступно назначенному валидатору; автор не может проверять свою инициативу.</p>:!currentOk?<p>Для решения необходимы актуальная версия и готовый результат предварительной проверки; дождитесь завершения проверки или передачи на ручное рассмотрение.</p>:<form onSubmit={e=>{e.preventDefault();if(!visibleTask||autoReturned)return;if(commentRequired&&!comment.trim()){setActionError({text:explainApproval?'Обоснуйте одобрение расчёта.':'Укажите причину возврата.',scope:'review'});return}const body={version_id:visibleTask.version_id,task_id:visibleTask.task_id,expected_revision:card.revision,decision,comment,...(manualReview?{review_mode:'manual_without_ai'}:{})};void mutate('review',()=>client.json(`/api/v1/initiatives/${encodeURIComponent(id)}/reviews`,'POST',body,reviewIntent.key(JSON.stringify(body))),()=>{reviewIntent.done();setComment('')})}}><label>Решение <select value={decision} onChange={e=>setDecision(e.target.value as typeof decision)}><option value="approved">{manualReview?'Одобрить после ручного рассмотрения':noveltyOnly?'Одобрить результат проверки новизны':'Одобрить'}</option><option value="changes_requested">Запросить изменения</option></select></label>{explainApproval&&<p id="approval-hint">Объясните, почему вы одобряете расчёт при наличии замечаний и на какие данные опираетесь.</p>}
- <label>{explainApproval?'Обоснование одобрения (обязательно)':'Комментарий'} <textarea required={commentRequired} aria-describedby={explainApproval?'approval-hint':undefined} value={comment} onChange={e=>setComment(e.target.value)}/></label><button className="primary" disabled={!!busy||(explainApproval&&!comment.trim())}>Сохранить решение</button><Alert error={actionError?.scope==='review'?actionError:null}/></form>}</section>
+  <section><h2>{manualReview?'Ручное рассмотрение':noveltyOnly?'Решение по новизне / похожести':'Решение проверяющего'}</h2>{manualReview&&<p className="notice">Проверка ИИ и финансовое заключение не выполнялись. Решение относится только к ручному рассмотрению предоставленных данных.</p>}{noveltyOnly&&<p className="notice">Финансовая проверка не выполнялась. Решение относится только к результату проверки новизны и похожести; это не подтверждение финансового эффекта.</p>}{card.snapshot_current===false&&<p className="notice">Карточка изменилась после запуска. Для решения запустите проверку актуальной версии.</p>}{autoReturned?<p>Решение недоступно до проверки исправленного расчёта.</p>:visibleTask?.processing_status==='manual_reviewed'?<p>Решение сохранено.</p>:!canReview?<p>Действие доступно назначенному валидатору; автор не может проверять свою инициативу.</p>:!currentOk?<p>Для решения необходимы актуальная версия и готовый результат предварительной проверки; дождитесь завершения проверки или передачи на ручное рассмотрение.</p>:<form onSubmit={e=>{e.preventDefault();if(!visibleTask||autoReturned||(periodPending&&decision==='approved'))return;if(commentRequired&&!comment.trim()){setActionError({text:explainApproval?'Обоснуйте одобрение расчёта.':'Укажите причину возврата.',scope:'review'});return}const body={version_id:visibleTask.version_id,task_id:visibleTask.task_id,expected_revision:card.revision,decision,comment,...(manualReview?{review_mode:'manual_without_ai'}:{})};void mutate('review',()=>client.json(`/api/v1/initiatives/${encodeURIComponent(id)}/reviews`,'POST',body,reviewIntent.key(JSON.stringify(body))),()=>{reviewIntent.done();setComment('')})}}>{periodPending&&<p className="notice">Для одобрения автору нужно подтвердить год и тип эффекта. Для факта нужен замер. Вы можете запросить изменения.</p>}<label>Решение <select value={decision} onChange={e=>setDecision(e.target.value as typeof decision)}><option value="approved">{manualReview?'Одобрить после ручного рассмотрения':noveltyOnly?'Одобрить результат проверки новизны':'Одобрить'}</option><option value="changes_requested">Запросить изменения</option></select></label>{explainApproval&&<p id="approval-hint">Объясните, почему вы одобряете расчёт при наличии замечаний и на какие данные опираетесь.</p>}
+ <label>{explainApproval?'Обоснование одобрения (обязательно)':'Комментарий'} <textarea required={commentRequired} aria-describedby={explainApproval?'approval-hint':undefined} value={comment} onChange={e=>setComment(e.target.value)}/></label><button className="primary" disabled={!!busy||(periodPending&&decision==='approved')||(explainApproval&&!comment.trim())}>Сохранить решение</button><Alert error={actionError?.scope==='review'?actionError:null}/></form>}</section>
 
  </div>
  </>
@@ -309,13 +339,15 @@ function AnalyticsPage({client}:{client:ApiClient}) {
   const empty={q:'',department:'',stage:'',validation_status:'',novelty_status:'',from:'',to:'',effect_year:'',launch_year:'',quarter:'',team:''};
   const [draft,setDraft]=useState(empty), [filter,setFilter]=useState(empty);
   const [data,setData]=useState<Analytics|null>(null), [error,setError]=useState<Notice|null>(null), [retry,setRetry]=useState(0);
+  const [detailView,setDetailView]=useState(false)
+  const [chosen,setChosen]=useState<Entry>()
+  useLive("/api/v1/events",()=>setRetry(n=>n+1));
   useEffect(()=>{
     let active=true;
-    setData(null);
     setError(null);
     const q=new URLSearchParams();
     Object.entries(filter).forEach(([k,v])=>{if(v)q.set(k,v)});
-    client.analytics(q).then(v=>{if(active)setData(v)}).catch(e=>{if(active)setError(explanation(e))});
+    client.analytics(q).then(v=>{if(active)setData(v)}).catch(e=>{if(active){setData(null);setError(explanation(e))}});
     return()=>{active=false};
   },[client,filter,retry]);
   const field=(key:keyof typeof empty)=>({
@@ -336,7 +368,7 @@ function AnalyticsPage({client}:{client:ApiClient}) {
       <h1>Аналитическая панель</h1>
       {data&&<button type="button" onClick={exportRows}>Скачать CSV</button>}
     </div>
-    <form onSubmit={e=>{e.preventDefault();setFilter({...draft})}}>
+    <form onSubmit={e=>{e.preventDefault();setData(null);setChosen(undefined);setFilter({...draft})}}>
       <div className="toolbar api-filters" style={{margin:'8px 0 12px'}}>
         <label>Год эффекта <input type="number" min="1900" max="2200" placeholder="Все годы" {...field('effect_year')}/></label>
         <label>Год запуска <input type="number" min="1900" max="2200" placeholder="Все годы" {...field('launch_year')}/></label>
@@ -357,30 +389,36 @@ function AnalyticsPage({client}:{client:ApiClient}) {
       </details>
       <div className="toolbar" style={{margin:'12px 0',flexWrap:'wrap'}}>
         <button className="primary">Применить</button>
-        <button type="button" onClick={()=>{setDraft(empty);setFilter(empty)}}>Сбросить</button>
+        <button type="button" onClick={()=>{setData(null);setChosen(undefined);setDraft(empty);setFilter(empty)}}>Сбросить</button>
         {data&&<p className="muted" style={{margin:'0 0 0 auto'}}>Всего инициатив: {data.total}</p>}
       </div>
-      <p className="muted">Годы, квартал и команда ограничивают выборку инициативами с квартальными планами. CSV содержит весь применённый срез.</p>
+      <p className="muted">Год эффекта относится к расчёту. Фильтры по запуску, кварталу и команде применяются к квартальным планам.</p>
     </form>
     <Alert error={error}/>
     {error&&<button onClick={()=>setRetry(x=>x+1)}>Повторить</button>}
     {!data&&!error&&<p role="status">Загрузка аналитики…</p>}
     {data&&<>
-      <details open={!!data.financial?.length||(!data.imported?.length&&!data.estimates?.length)}>
+      {data.annual&&<div className="yrSwitch">
+       <button aria-pressed={!detailView} onClick={()=>setDetailView(false)}>Все инициативы</button>
+       <button aria-pressed={detailView} onClick={()=>setDetailView(true)}>По инициативе</button>
+      </div>}
+      {data.annual&&!detailView&&!filter.quarter&&<AnnualPanel data={data} year={filter.effect_year} onOpen={r=>{setChosen(r);setDetailView(true)}}/>}
+      {(!data.annual||detailView)&&!!data.imported?.length&&<WorkbookAnalytics key={JSON.stringify([chosen?.id,chosen?.period,data.imported.map(r=>[r.id,r.period])])} rows={data.imported} chosen={chosen}/>}
+      {data.annual&&detailView&&!data.imported?.length&&<p>Для выбранных фильтров нет одобренных показателей из Excel.</p>}
+      <details open={!!filter.quarter||(!data.annual&&!!data.financial?.length)}>
         <summary>Дополнительная детализация по кварталам</summary>
         <FinancialAnalytics rows={data.financial??[]} quarterFilter={filter.quarter} department={filter.department}/>
       </details>
-      {!!data.imported?.length&&<WorkbookAnalytics rows={data.imported}/>}
+
       <EstimateBreakdown items={data.estimates??[]}/>
       <section className="rule">
         <h2>Количество инициатив</h2>
-        {data.counts.length?<table><thead><tr><th>Статус проверки</th><th>Подразделение</th><th>Стадия</th><th>Количество</th></tr></thead><tbody>
-          {data.counts.map((v,i)=><tr key={i}><td>{v.status==='not_validated'?'Не проверено':label(v.status)}</td><td>{v.department}</td><td>{label(v.stage)}</td><td>{v.initiatives}</td></tr>)}
+        <p className="muted">Решение валидатора не меняет результат автопроверки. Оба относятся к текущей версии.</p>
+        {data.counts.length?<table><thead><tr><th>Результат автопроверки</th><th>Решение валидатора</th><th>Подразделение</th><th>Стадия</th><th>Количество</th></tr></thead><tbody>
+          {data.counts.map((v,i)=><tr key={i}><td>{v.status==='not_validated'?'Не проверено':label(v.status)}</td><td><span className="reviewOutcome" data-decision={v.decision}>{decisionLabel(v.decision)}</span></td><td>{v.department}</td><td>{label(v.stage)}</td><td>{v.initiatives}</td></tr>)}
         </tbody></table>:<p>Данных нет.</p>}
         <h2>Инициативы по месяцам создания</h2>
-        {data.monthly.length?<div style={{maxWidth:760}}>{data.monthly.map(v=><div key={v.month} style={{display:'grid',gridTemplateColumns:'6em 1fr 4em',alignItems:'center',gap:10,marginBottom:8}}>
-          <span>{v.month}</span><div aria-hidden="true" style={{background:'#155eef',height:14,width:(v.initiatives/Math.max(1,data.total)*100)+'%'}}/><strong>{v.initiatives}</strong>
-        </div>)}</div>:<p>Данных нет.</p>}
+        {data.monthly.length?<Columns count groups={data.monthly.map(v=>({label:v.month,context:v.month,values:[{label:'Создано инициатив',value:BigInt(v.initiatives)}]}))}/>:<p>Данных нет.</p>}
       </section>
       <section className="rule">
         <h2>Последние результаты модельной проверки</h2>
@@ -406,22 +444,15 @@ function FinancialSummary({income,costs,savings,conditional=false}:PlotAmounts&{
   </div>;
 }
 
-function AmountPlot({bars,caption,conditional=false}:{conditional?:boolean;bars:(PlotAmounts&{key:string})[];caption:string}){
+function AmountPlot({bars,caption,conditional=false,subject}:{subject?:string;conditional?:boolean;bars:(PlotAmounts&{key:string})[];caption:string}){
   const hasSavings=bars.some(b=>b.savings!==undefined);
-  const maximum=bars.reduce((max,b)=>[b.income,b.costs,b.savings??null].reduce<bigint>((m,n)=>n!==null&&n>m?n:m,max),0n);
-  const height=(n:bigint|null)=>maximum&&n!==null&&n>0n?Math.max(1,Number(n*180n/maximum)):0;
   // Do not display a negative amount as a zero-height positive bar.
   const negative=bars.some(b=>(b.income??0n)<0n||(b.costs??0n)<0n||(b.savings??0n)<0n);
   return <>
     {negative?<p>В этом расчёте есть отрицательные значения. Смотрите суммы в таблице.</p>:<>
-      <div className="chart" aria-hidden="true">{bars.map((b,i)=>
-        <div className="bar-group" key={i} style={{flex:'1 0 104px',minWidth:hasSavings?120:104}}>
-          <div className="bar" style={{height:height(b.income)}}/>
-          {hasSavings&&<div className="bar" style={{background:'#087764',height:height(b.savings??null)}}/>}
-          <div className="bar cost" style={{height:height(b.costs)}}/>
-          <span>{b.key}</span>
-        </div>)}</div>
-      <p><span style={{color:'#155eef'}}>■</span> Доход　{hasSavings&&<><span style={{color:'#087764'}}>■</span> Экономия　</>}<span style={{color:'#91a9cc'}}>■</span> Затраты</p>
+      <Columns conditional={conditional} groups={bars.map(b=>({label:b.key,context:subject?b.key+' · '+subject:b.key,values:[
+        {label:'Доход',value:b.income},...(hasSavings?[{label:'Экономия',value:b.savings??null}]:[]),{label:'Затраты',value:b.costs}
+      ]}))}/>
     </>}
     <table><caption>{caption}</caption><thead><tr><th>Период</th><th>Доход</th>{hasSavings&&<th>Экономия</th>}<th>Затраты</th></tr></thead><tbody>
       {bars.map((b,i)=><tr key={i}><th scope="row">{b.key}</th><td>{formatAmount(b.income,conditional)}</td>{hasSavings&&<td>{b.savings===undefined?'—':formatAmount(b.savings,conditional)}</td>}<td>{formatAmount(b.costs,conditional)}</td></tr>)}
@@ -465,17 +496,15 @@ function FinancialAnalytics({rows,quarterFilter,department}:{rows:FinancialAggre
         <h3>Состав затрат</h3>
         {expenses.map(t=><div key={t.key} style={{marginBottom:14}}>
           <div style={{display:'flex',flexWrap:'wrap',justifyContent:'space-between',gap:8}}><span>{t.title}</span><strong>{formatAmount(t.value)}</strong></div>
-          {costView&&costs!==null&&costs>0n&&t.value!==null&&<div aria-hidden="true" style={{background:'#edf2fa',marginTop:6}}>
-            <div style={{width:(Number(t.value*10000n/costs)/100)+'%',height:18,background:'#155eef'}}/>
-          </div>}
         </div>)}
+        {costView&&<Columns groups={expenses.map(t=>({label:t.title,context:bars.map(b=>b.key).join(', '),values:[{label:t.title,value:t.value,color:'#7895be'}]}))} hideLegend/>}
         {costView&&<p>Итого · <strong>{formatAmount(costs)}</strong></p>}
       </section>
     </div>
   </section>;
 }
 
-function WorkbookAnalytics({rows}:{rows:NonNullable<Analytics['imported']>}){
+function WorkbookAnalytics({rows,chosen}:{chosen?:Entry;rows:NonNullable<Analytics['imported']>}){
   const groups=new Map<string,typeof rows>();
   rows.forEach((row,index)=>{
     const key=JSON.stringify([row.id??index,!!row.conditional_units]);
@@ -483,8 +512,8 @@ function WorkbookAnalytics({rows}:{rows:NonNullable<Analytics['imported']>}){
     groups.get(key)!.push(row);
   });
   const series=Array.from(groups.values());
-  const [selected,setSelected]=useState(0);
-  const [period,setPeriod]=useState(0);
+  const [selected,setSelected]=useState(()=>Math.max(0,series.findIndex(rs=>rs.some(r=>r.id===chosen?.id&&r.period===chosen?.period))));
+  const [period,setPeriod]=useState(()=>Math.max(0,series[selected].findIndex(r=>r.period===chosen?.period)));
   const current=series[selected]??series[0];
   const conditional=current[0].conditional_units;
   const bars=current.map(row=>({
@@ -506,7 +535,7 @@ function WorkbookAnalytics({rows}:{rows:NonNullable<Analytics['imported']>}){
     </div>
     <FinancialSummary conditional={conditional} income={bars[period].income} savings={bars[period].savings} costs={bars[period].costs}/>
     <h3>Финансовый эффект по периодам</h3>
-    <AmountPlot conditional={conditional} bars={bars} caption={bars.some(b=>b.savings!==undefined)?(conditional?'Доход, экономия и затраты в условных единицах Excel':'Доход, экономия и затраты выбранной инициативы по данным Excel'):conditional?'Доход и затраты в условных единицах Excel':'Доход и затраты выбранной инициативы по данным Excel'}/>
+    <AmountPlot subject={current[0].title} conditional={conditional} bars={bars} caption={bars.some(b=>b.savings!==undefined)?(conditional?'Доход, экономия и затраты в условных единицах Excel':'Доход, экономия и затраты выбранной инициативы по данным Excel'):conditional?'Доход и затраты в условных единицах Excel':'Доход и затраты выбранной инициативы по данным Excel'}/>
     <ImportedBreakdown items={rows} heading="Все показатели из Excel и источники"/>
   </section>;
 }

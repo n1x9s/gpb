@@ -34,3 +34,9 @@ it('keeps conditional workbook figures outside the ruble amount column',()=>{
   expect(entries[5][6]).toBe('"110,70 ₽"');
   expect(entries[5][12]).toBe('""');
 });
+it('exports the validator decision without shifting existing data columns',()=>{
+ const csv=analyticsCsv({total:1,without_amount:0,monthly:[],effects:[],counts:[{status:'insufficient_data',decision:'approved',department:'Аналитика',stage:'idea',initiatives:1}]})
+ const lines=csv.split('\r\n')
+ expect(lines[0].split(';')[15]).toBe('"Решение валидатора"')
+ expect(lines[3].split(';')[15]).toBe('"Подтверждено"')
+})

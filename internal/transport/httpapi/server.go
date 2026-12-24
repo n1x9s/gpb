@@ -18,6 +18,7 @@ type Server struct {
 	tasks       service.Tasks
 	ping        func(context.Context) error
 	users       map[string]login
+	live        subscriptions
 	sessionMu   sync.Mutex
 	sessions    map[string]session
 }
@@ -51,6 +52,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/session", s.createSession)
 	mux.HandleFunc("GET /api/v1/session", s.getSession)
 	bind("DELETE /api/v1/session", s.deleteSession)
+	bind("GET /api/v1/events", s.events)
+	bind("GET /api/v1/initiatives/{id}/events", s.events)
 	bind("GET /api/v1/me", func(w http.ResponseWriter, r *http.Request, u domain.User) error { respond(w, 200, u); return nil })
 	bind("GET /api/v1/validators", s.validators)
 	bind("GET /api/v1/users", s.userList)
@@ -84,6 +87,7 @@ func (s *Server) Handler() http.Handler {
 	bind("POST /api/v1/directions", s.saveDirection)
 	bind("PATCH /api/v1/directions/{code}", s.saveDirection)
 	bind("GET /api/v1/initiatives/{id}/financial-plan", s.financialPlan)
+	bind("PUT /api/v1/initiatives/{id}/effect-period", s.savePeriod)
 	bind("PUT /api/v1/initiatives/{id}/financial-plan", s.savePlan)
 	return mux
 }

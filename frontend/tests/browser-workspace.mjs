@@ -77,7 +77,7 @@ try{
  await registryTab(demo,'Наблюдаю');
  await card(demo,'Контроль качества документов').click();
  await visible(demo,'Подготовили документы к проверке.');
- assert.equal(await demo.locator('input[type=file],textarea').count(),0);
+ assert.equal(await demo.locator('input[type=file]').count(),0);
  await registryTab(demo,'Я автор');
  const target='Распознавание входящих договоров';
  await card(demo,target).click();
@@ -85,8 +85,18 @@ try{
  await registryTab(peer,'Наблюдаю');
  await card(peer,target).click();
  await peer.getByText(/Вы наблюдаете инициативу/).waitFor();
- assert.equal(await peer.locator('textarea,input[type=file]').count(),0);
+ assert.equal(await peer.locator('input[type=file]').count(),0);
+ await peer.locator('#api-message').waitFor();
+ const detail=base+'api/v1'+new URL(peer.url()).pathname;
+ const checkAccess=async status=>{
+  for(const endpoint of [detail,detail+'/messages?limit=200&offset=0']){
+   assert.equal((await peer.request.get(endpoint)).status(),status,endpoint);
+  }
+ };
+ await checkAccess(200);
+ await registryTab(peer,'Наблюдаю');
  await setObserver(false);
+ await checkAccess(404);
  await registryTab(peer,'Наблюдаю');
  assert.equal(await card(peer,target).count(),0);
  console.log('PASS observer grant, read-only view, discussion, removal');
@@ -130,7 +140,9 @@ try{
  await choose(demo,'Квартал','2');
  await button(demo,'Применить').click();
  await demo.getByText(/^11\s*315,67/).first().waitFor();
- assert.equal(await demo.locator('.bar-group').count(),1);
+ const breakdown=demo.locator('details').filter({hasText:'Дополнительная детализация по кварталам'});
+ assert.equal(await breakdown.locator('.bar-group').count(),1);
+ await breakdown.getByRole('row',{name:/2026 · 2 квартал/}).waitFor();
  const [csv]=await Promise.all([demo.waitForEvent('download'),button(demo,'Скачать CSV').click()]);
  const exported=await readFile(await csv.path(),'utf8');
  assert.ok(exported.includes(name) && exported.includes('Квартал 2') && !exported.includes('Квартал 1'));
@@ -138,13 +150,12 @@ try{
  await button(demo,'Применить').click();
  await visible(demo,'Для выбранного среза показатели не заполнены.');
  await button(demo,'Сбросить').click();
- const breakdown=demo.locator('details').filter({hasText:'Дополнительная детализация по кварталам'});
  await demo.getByRole('heading',{name:'Состав затрат',includeHidden:true}).waitFor({state:'attached'});
  if(await breakdown.getAttribute('open')===null)await breakdown.locator('summary').click();
  await demo.getByRole('heading',{name:'Состав затрат'}).waitFor();
  const cumulative=label(demo,'Нарастающим итогом с начала года');
  await cumulative.check();
- await demo.locator('table').first().getByText('Недоступно').first().waitFor();
+ await breakdown.locator('table').first().getByText('Недоступно').first().waitFor();
  await cumulative.uncheck();
  await demo.setViewportSize({width:390,height:844});
  assert.ok(await demo.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'analytics overflow');
@@ -172,6 +183,8 @@ try{
    await registryTab(peer,'Наблюдаю');
    await card(peer,target).click();
    await peer.getByText(/Вы наблюдаете инициативу/).waitFor();
+   await checkAccess(200);
+   await registryTab(peer,'Наблюдаю');
   }else{
    await peer.goto(base+'settings');
    await button(peer,'Изменить Документооборот').waitFor();
@@ -181,6 +194,7 @@ try{
   }
   await current.getByRole('button',{name:'Отозвать'}).click();
   await current.filter({hasText:'Отозвано'}).waitFor();
+  if(role==='reader')await checkAccess(404);
   await peer.goto(base+'settings');
   await peer.locator('li').filter({hasText:'Документооборот · DOC'}).waitFor();
   assert.equal(await button(peer,'Изменить Документооборот').count(),0);
@@ -190,10 +204,11 @@ try{
  await nav(demo,'Аналитика');
  await label(demo,'Команда').fill('Операционная команда');
  await button(demo,'Применить').click();
- await demo.getByText(/^12\s*000\s*000,00/).first().waitFor();
+ await breakdown.locator('summary').click();
+ await breakdown.getByText(/^12\s*000\s*000,00/).first().waitFor();
  await cumulative.check();
- await demo.locator('table').first().getByText(/^12\s*000\s*000,00/).waitFor();
- assert.equal(await demo.locator('table').first().getByText('Недоступно').count(),0);
+ await breakdown.locator('table').first().getByText(/^12\s*000\s*000,00/).waitFor();
+ assert.equal(await breakdown.locator('table').first().getByText('Недоступно').count(),0);
  console.log('PASS complete cumulative series through Q4');
  assert.deepEqual(errors,[]);
  console.log('PASS revocation and no browser errors');

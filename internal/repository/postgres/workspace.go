@@ -60,12 +60,20 @@ func (s *Store) FinancialPlan(ctx context.Context, id string, u domain.User) (do
  SELECT jsonb_build_object(
  'can_edit',coalesce(a.status='manual_reviewed',false) AND i.created_by<>$2 AND $3 AND gpb_can_review($2,i.reviewer_id,i.department) AND a.imported->0 IS NULL AND a.estimates->0 IS NULL,
  'plan',p.payload,
+ 'period',(SELECT jsonb_build_object('measurement',y.measurement,'confirmed',y.effect_year,'kind',y.effect_kind,
+ 'suggested_kind',CASE WHEN r.finance#>>'{amount,period}'='annual' THEN r.finance#>>'{amount,kind}' END,
+ 'can_edit',i.created_by=$2 AND (
+ (SELECT decision FROM reviews WHERE run_id=y.run_id ORDER BY revision DESC LIMIT 1) IS DISTINCT FROM 'approved'),
+ 'excel',(SELECT cell->>'value' FROM jsonb_array_elements(v.workbook->'cells') cell WHERE cell->>'sheet'='Расчёт' AND cell->>'cell'='F3' LIMIT 1),
+ 'model',(SELECT string_agg(ch->>'explanation',' ') FROM jsonb_array_elements(nullif(r.finance->'checks','null')) ch WHERE ch->>'rule'='period_units' AND ch->>'verified_by'='model'))
+ FROM pending_effect_year y JOIN runs r ON r.id=y.run_id JOIN file_versions v ON v.id=r.version_id WHERE y.id=i.id),
  'estimates',CASE WHEN jsonb_typeof(a.estimates)='array' THEN a.estimates ELSE '[]'::jsonb END,
  'imported',CASE WHEN jsonb_typeof(a.imported)='array' THEN a.imported ELSE '[]'::jsonb END,
  'history',coalesce((SELECT jsonb_agg(f.payload || jsonb_build_object('actor',f.actor,'revision',f.revision,'version_no',v.version_no) ORDER BY f.revision DESC)
  FROM financial_plans f JOIN runs r ON r.id=f.run_id JOIN file_versions v ON v.id=r.version_id WHERE r.initiative_id=i.id),'[]'::jsonb))
  FROM initiatives i LEFT JOIN workbook_financial_rows a ON a.id=i.id LEFT JOIN current_financial_plans p ON p.id=i.id
  WHERE i.id=$1 AND ($4 OR i.created_by=$2 OR ($3 AND gpb_can_review($2,i.reviewer_id,i.department)))`, id, u.ID, u.CanReview(), u.CanViewAll()).Scan(&v)
+	suggestPeriod(v.Period)
 	return v, translate(err)
 }
 

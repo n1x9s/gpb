@@ -36,7 +36,7 @@ func (s Initiatives) AddMessage(ctx context.Context, req domain.Request, id stri
 		if err != nil {
 			return empty, err
 		}
-		if !a.Sensitive(req.User) && req.User.Role != domain.Manager {
+		if !a.Visible(req.User) {
 			return empty, domain.ErrForbidden
 		}
 		if card.Version != in.VersionID {

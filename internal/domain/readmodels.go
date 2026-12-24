@@ -62,6 +62,7 @@ type CardDetail struct {
 	Versions        []VersionSummary `json:"versions"`
 	SnapshotCurrent *bool            `json:"snapshot_current"`
 	CanReview       bool             `json:"can_review"`
+	ObserverSummary json.RawMessage `json:"observer_summary,omitempty"`
 	ObserverOnly    bool             `json:"observer_only"`
 }
 
@@ -151,6 +152,7 @@ type AuditEntry struct {
 }
 
 type Analytics struct {
+	Annual        json.RawMessage      `json:"annual"`
 	Financial     json.RawMessage      `json:"financial"`
 	Estimates     json.RawMessage      `json:"estimates"`
 	Imported      json.RawMessage      `json:"imported"`
@@ -162,6 +164,7 @@ type Analytics struct {
 }
 
 type CountByDepartment struct {
+	Decision    string `json:"decision"`
 	Status      string `json:"status"`
 	Department  string `json:"department"`
 	Stage       string `json:"stage"`

@@ -32,7 +32,17 @@ func TestDelegationAndObserverBoundaries(t *testing.T) {
 		t.Fatal(a)
 	}
 	h.json(200, "GET", "/initiatives/"+id+"/messages", "other", "", nil)
-	h.json(403, "POST", "/initiatives/"+id+"/messages", "other", "", object{"text": "нет права", "version_id": version})
+	const comment = "Комментарий наблюдателя"
+	created := h.json(201, "POST", "/initiatives/"+id+"/messages", "other", "", object{"text": comment, "version_id": version})
+	thread := h.json(200, "GET", "/initiatives/"+id+"/messages", "ann", "", nil)
+	items := thread["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("expected one observer comment, got %d", len(items))
+	}
+	msg := items[0].(object)
+	if msg["id"] != created["id"] || msg["author_id"] != "other" || msg["version_id"] != version || msg["text"] != comment {
+		t.Fatalf("unexpected observer comment: %v", msg)
+	}
 	h.json(404, "GET", "/initiatives/"+id+"/history", "other", "", nil)
 	h.json(403, "GET", "/file-versions/"+version, "other", "", nil)
 	h.json(403, "GET", "/tasks/"+run+"/precheck", "other", "", nil)

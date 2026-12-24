@@ -77,7 +77,7 @@ try{
  await registryTab(demo,'Наблюдаю');
  await card(demo,'Контроль качества документов').click();
  await visible(demo,'Подготовили документы к проверке.');
- assert.equal(await demo.locator('input[type=file],textarea').count(),0);
+ assert.equal(await demo.locator('input[type=file]').count(),0);
  await registryTab(demo,'Я автор');
  const target='Распознавание входящих договоров';
  await card(demo,target).click();
@@ -85,7 +85,8 @@ try{
  await registryTab(peer,'Наблюдаю');
  await card(peer,target).click();
  await peer.getByText(/Вы наблюдаете инициативу/).waitFor();
- assert.equal(await peer.locator('textarea,input[type=file]').count(),0);
+ assert.equal(await peer.locator('input[type=file]').count(),0);
+ await peer.locator('#api-message').waitFor();
  await setObserver(false);
  await registryTab(peer,'Наблюдаю');
  assert.equal(await card(peer,target).count(),0);

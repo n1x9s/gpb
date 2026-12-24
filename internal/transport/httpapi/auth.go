@@ -83,6 +83,10 @@ func (s *Server) authenticated(h route) http.HandlerFunc {
 		}
 		if err := h(w, r, user); err != nil {
 			writeErr(w, err, id)
+			return
+		}
+		if r.Method != http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/initiatives") {
+			s.live.changed(r.PathValue("id"), strings.HasSuffix(r.URL.Path, "/messages"))
 		}
 	}
 }

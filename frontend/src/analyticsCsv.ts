@@ -1,5 +1,5 @@
 import { estimateKinds, estimateAmount } from './EstimateBreakdown';
-import { money } from './apiClient';
+import { money, decisionLabel } from './apiClient';
 import type { Analytics } from './apiClient';
 import { importedAmount, importedEffect } from './ImportedBreakdown';
 
@@ -13,10 +13,10 @@ export function csvCell(value: string | number): string {
 
 export function analyticsCsv(data: Analytics): string {
   const rows: Array<Array<string | number>> = [
-    ['Раздел', 'Статус', 'Подразделение', 'Стадия / вид', 'Период', 'Количество', 'Сумма', 'Год запуска', 'Год эффекта', 'Полнота квартала', 'Инициатива', 'Источник', 'Оценка вне PnL', 'Единица', 'Ограничения'],
+    ['Раздел', 'Результат автопроверки', 'Подразделение', 'Стадия / вид', 'Период', 'Количество', 'Сумма', 'Год запуска', 'Год эффекта', 'Полнота квартала', 'Инициатива', 'Источник', 'Оценка вне PnL', 'Единица', 'Ограничения', 'Решение валидатора'],
     ['Всего инициатив', '', '', '', '', data.total, ''],
     ['Результаты модельной проверки • Без денежной суммы', '', '', '', '', data.without_amount, ''],
-    ...data.counts.map(row => ['Количество инициатив', row.status, row.department, row.stage, '', row.initiatives, '']),
+    ...data.counts.map(row => ['Количество инициатив', row.status, row.department, row.stage, '', row.initiatives, ...Array(9).fill(''), decisionLabel(row.decision)]),
     ...data.effects.map(row => ['Результаты модельной проверки • Денежный эффект', row.status, row.department, row.kind, row.period, row.initiatives, money(row.total_kopecks)]),
     ...data.monthly.map(row => ['Инициативы по месяцам создания', '', '', '', row.month, row.initiatives, '']),
     ...(data.imported??[]).flatMap(row => {

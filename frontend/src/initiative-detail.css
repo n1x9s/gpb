@@ -47,3 +47,8 @@
 .return-notice { background: var(--surface); color: var(--ink); padding: 12px 16px; border-radius: 8px; font-weight: 600; }
 .tile .return-status, .badge.return-status { color: #90212c; font-weight: 600; }
 .badge.return-status { background: #fff1f1; }
+
+.observer-values {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:18px 26px;margin:18px 0 24px}
+.observer-values dt {color:#576983;font-size:15px}
+.observer-values dd {margin:5px 0 0;font-weight:700;font-size:21px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.observer-values div:last-child dd {color:#1656bd}

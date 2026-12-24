@@ -28,6 +28,7 @@ type Store struct{ pool *pgxpool.Pool }
 // Tx contains writes and locking reads that must succeed or roll back together.
 type Tx interface {
 	SaveDirection(context.Context, domain.User, domain.DirectionInput, bool) (domain.Direction, error)
+	SavePeriod(context.Context, domain.User, domain.Initiative, domain.PeriodInput) error
 	SavePlan(context.Context, domain.User, domain.Initiative, domain.Plan) error
 	LockKey(ctx context.Context, actor, operation, key string) (string, domain.Reply, bool, error)
 	SaveKey(ctx context.Context, actor, operation, key, hash string, reply domain.Reply) error

@@ -41,3 +41,12 @@ func (s *Server) savePlan(w http.ResponseWriter, r *http.Request, u domain.User)
 	result, err := s.initiatives.SavePlan(r.Context(), request(r, u, 200), r.PathValue("id"), in)
 	return reply(w, 200, result, err)
 }
+
+func (s *Server) savePeriod(w http.ResponseWriter, r *http.Request, u domain.User) error {
+	var in domain.PeriodInput
+	if err := body(w, r, &in); err != nil {
+		return err
+	}
+	result, err := s.initiatives.SavePeriod(r.Context(), request(r, u, 200), r.PathValue("id"), in)
+	return reply(w, 200, result, err)
+}

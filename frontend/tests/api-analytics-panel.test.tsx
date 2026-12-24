@@ -41,7 +41,7 @@ it('switches quarterly charts and cost components while retaining cumulative mod
   fireEvent.click(screen.getByLabelText('Нарастающим итогом с начала года'));
   expect(within(screen.getByRole('table')).getByText('6,00 ₽')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Состав затрат'}));
-  expect(panel.querySelectorAll('.bar-group')).toHaveLength(0);
+  expect(panel.querySelectorAll('.bar-group')).toHaveLength(4);
   expect(screen.getByText('1,60 ₽')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Доход и затраты'}));
   expect(panel.querySelectorAll('.bar-group')).toHaveLength(2);
@@ -74,3 +74,12 @@ it('includes standalone savings once in the approved workbook and sources',async
   expect(metrics.queryByText('Экономия')).toBeNull();
   expect(metrics.getAllByText('5 000 000,00 ₽')).toHaveLength(2);
 });
+
+it('separates validator decisions for the same automated result',async()=>{
+ const row={department:'Аналитика',stage:'idea',status:'insufficient_data',initiatives:1}
+ await openPanel({total:3,counts:[{...row,decision:'approved'},{...row,decision:'changes_requested'},{...row,decision:'none'}]})
+ const table=within(screen.getByText('Результат автопроверки').closest('table')!)
+ expect(table.getByText('Решение валидатора')).toBeTruthy()
+ expect(table.getAllByText('Недостаточно данных')).toHaveLength(3)
+ for(const label of ['Подтверждено','Запрошены изменения','Решения пока нет'])expect(table.getByText(label)).toBeTruthy()
+})

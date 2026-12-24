@@ -1223,7 +1223,22 @@ components:
       properties:
         auto_returned: {type: boolean, description: Автовозврат текущего расчёта на доработку.}
         can_review: {type: boolean, description: Право проверять карточку с учётом замещения.}
-        observer_only: {type: boolean, description: Только чтение описания и обсуждения.}
+        observer_only: {type: boolean, description: Доступ к описанию, суммам и обсуждению без права менять расчёт.}
+        observer_summary:
+          type: array
+          nullable: true
+          items:
+            type: object
+            description: Итоги текущей версии по периодам в сотых долях единицы.
+            properties:
+              period: {type: string}
+              kind: {type: string, nullable: true}
+              total: {type: string, description: Сумма без разбивки в копейках.}
+              conditional: {type: boolean}
+              income: {type: string}
+              savings: {type: string}
+              expense: {type: string}
+              net: {type: string}
         id:
           type: string
           format: uuid
@@ -1932,6 +1947,11 @@ components:
             properties:
               status:
                 type: string
+                description: Результат автоматической проверки текущей версии
+              decision:
+                type: string
+                enum: [approved, changes_requested, none]
+                description: Последнее решение валидатора по текущей проверке
               department:
                 type: string
               stage:
